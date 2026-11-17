@@ -1,4 +1,5 @@
 <script>
+	import { groupCompanies } from './companyTypes.js';
 	import SearchBar from './SearchBar.svelte';
 	import MultiSelect from './MultiSelect.svelte';
 	import HierarchicalFilter from './HierarchicalFilter.svelte';
@@ -9,6 +10,7 @@
 		filterType = [],
 		filterInteraction = [],
 		filterPlatform = [],
+		groupAICompanies = false,
 		filterPublishers = [],
 		filterLocation = [],
 		showCountries = false,
@@ -109,6 +111,7 @@
 	}
 
 	const aiCompanyOptions = $derived(getUniqueValues('AI Company'));
+	const companyGroups = $derived(groupAICompanies ? groupCompanies(aiCompanyOptions) : null);
 	const newsOrgOptions = $derived(getUniqueValues('News Org'));
 
 	const countryIndex = $derived(buildCountryIndex(data));
@@ -140,6 +143,7 @@
 		<MultiSelect 
 			label="AI Company"
 			options={aiCompanyOptions}
+			groups={companyGroups}
 			availableValues={availableValues?.platform}
 			selectedValues={filterPlatform}
 			onSelectionChange={handlePlatformChange}

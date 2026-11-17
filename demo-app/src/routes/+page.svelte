@@ -1,11 +1,4 @@
 <script>
- import LocationMatrix from '../../../src/lib/LocationMatrix.svelte';
- import {isMdlConsolidation} from '../../../src/lib/mdl.js';
- let matrixRecords=$state.raw([]);
- let matrixSelection=$state(null);
- let matrixCutoff=$state(null);
- let matrixMetric=$state('direct');
- const matrixData=$derived(matrixRecords.filter(record=>!isMdlConsolidation(record)&&(record.interaction||[]).some(kind=>/^(deal|lawsuit|grant)$/i.test(kind))));
  import {downloadJsonExport} from '../../../src/lib/csvExport.js';
     import { onMount } from 'svelte';
     import { normalizeData } from '../../../src/lib/trackerData.js';
@@ -211,6 +204,7 @@ Please contact <a href='mailto:kj2664@columbia.edu'>Klaudia Jaźwińska </a> wit
             bind:filterInteraction
             bind:filterType
             bind:filterPlatform
+            groupAICompanies
             bind:filterPublishers
             bind:filterLocation
             bind:showCountries
@@ -219,16 +213,12 @@ Please contact <a href='mailto:kj2664@columbia.edu'>Klaudia Jaźwińska </a> wit
             onDownloadCSV={downloadToCSV}
         />
 
-        <div class="matrix-container"><LocationMatrix records={matrixData} data={partnerships} bind:metric={matrixMetric} bind:cutoff={matrixCutoff} onSelectionChange={selection=>matrixSelection=selection}/></div>
         <!-- Card View -->
         <CardView
             {latestDate}
             showNetworks={false}
             showEntityNetworks={true}
             data={partnerships}
-            dateCutoff={matrixCutoff}
-            subsetRecordIds={matrixSelection?.ids ?? null}
-            onTimelineDataChange={records=>matrixRecords=records}
             {searchQuery}
             {filterInteraction}
             {filterType}
@@ -242,5 +232,3 @@ Please contact <a href='mailto:kj2664@columbia.edu'>Klaudia Jaźwińska </a> wit
     {/if}
 </Article>
 <Footer />
-
-<style>.matrix-container{max-width:1100px;margin:1rem auto 2rem;border:1px solid #e5e5e5;background:#fff;}</style>

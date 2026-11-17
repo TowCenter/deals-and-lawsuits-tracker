@@ -7,6 +7,7 @@
 		filterInteraction = $bindable([]),
 		filterType = $bindable([]),
 		filterPlatform = $bindable([]),
+		groupAICompanies = false,
 		filterPublishers = $bindable([]),
 		filterLocation = $bindable([]),
 		showCountries = $bindable(false),
@@ -47,6 +48,7 @@
 	{filterInteraction}
 	{filterType}
 	{filterPlatform}
+	{groupAICompanies}
 	{filterPublishers}
 	{filterLocation}
 	{showCountries}
