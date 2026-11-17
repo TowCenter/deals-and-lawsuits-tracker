@@ -15,6 +15,8 @@ export const complaintCategories = [
   'Dilution and Injury to Business Reputation'
  ]},
  {name:'Antitrust and Monopolization', claims:[
+  'Unfair Competition (non-US)',
+  'Unfair Competition/Antitrust (non-US)',
   'Unlawful Monopolization (15 U.S.C. § 2)',
   'Monopolization or Attempted Monopolization (15 U.S.C. §§ 2, 3)',
   'Abuse of Dominant Position (15 U.S.C. §18)',
@@ -24,7 +26,6 @@ export const complaintCategories = [
  ]},
  {name:'Unfair Competition and Equitable Claims', claims:[
   'Unfair Competition by Misappropriation',
-  'Unfair Competition/Antitrust (non-US)',
   'Unjust Enrichment'
  ]}
 ];
