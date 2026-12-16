@@ -29,6 +29,60 @@
     const values=entry=>indices.map(i=>entry.cells[i][0]);
     const suggestions=$derived(overall ? suggestSwaps(selected,pins,pool,row=>values(valuesFor(row))) : null);
     const active=$derived(overall ? picked ?? suggestions.swaps[0] : null);
+    const position=$derived(active ? suggestions.swaps.indexOf(active) : -1);
+    let swapList=$state();
+    let gesture=null;
+    function browse(step) {
+        if(!active || suggestions.swaps.length<2) return;
+        const count=suggestions.swaps.length;
+        const index=(position+step+count)%count;
+        picked=suggestions.swaps[index];
+        const button=swapList.children[index];
+        const item=button.getBoundingClientRect();
+        const list=swapList.getBoundingClientRect();
+        if(item.top<list.top) swapList.scrollTop+=item.top-list.top;
+        else if(item.bottom>list.bottom) swapList.scrollTop+=item.bottom-list.bottom;
+    }
+    function navigate(event) {
+        if(!active || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if(event.key!=='ArrowLeft' && event.key!=='ArrowRight') return;
+        event.preventDefault();
+        browse(event.key==='ArrowLeft'?-1:1);
+    }
+    // Trackpads emit a stream of wheel events including momentum after release.
+    function trackpad(node) {
+        let last=-Infinity, distance=0, moved=false;
+        function wheel(event) {
+            if(!active || suggestions.swaps.length<2 || event.ctrlKey ||
+                Math.abs(event.deltaX)<=Math.abs(event.deltaY)*1.5) return;
+            if(event.cancelable) event.preventDefault();
+            if(event.timeStamp-last>180) {
+                distance=0;
+                moved=false;
+            }
+            last=event.timeStamp;
+            distance+=event.deltaX*(event.deltaMode===1?16:event.deltaMode===2?node.clientWidth:1);
+            if(!moved && Math.abs(distance)>=42) {
+                browse(distance>0?1:-1);
+                moved=true;
+            }
+        }
+        node.addEventListener('wheel',wheel,{passive:false});
+        return {destroy:()=>node.removeEventListener('wheel',wheel)};
+    }
+    function startSwipe(event) {
+        gesture=null;
+        if(!active || suggestions.swaps.length<2 || !event.isPrimary || event.button!==0 || event.target.closest('button')) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        gesture={id:event.pointerId,x:event.clientX,y:event.clientY};
+    }
+    function finishSwipe(event) {
+        if(gesture?.id!==event.pointerId) return;
+        const dx=event.clientX-gesture.x;
+        const dy=event.clientY-gesture.y;
+        gesture=null;
+        if(Math.abs(dx)>=42 && Math.abs(dx)>Math.abs(dy)*1.5) browse(dx<0?1:-1);
+    }
     const preview=$derived(overall ? active?.row : hovered ?? focused);
     const outgoing=$derived(overall ? active?.previous : target);
     const proposed=$derived(preview ? replacementTotals(totals,outgoing?valuesFor(outgoing):null,valuesFor(preview)) : totals);
@@ -95,6 +149,7 @@
     }
     function closePicker() {
         target=null;
+        gesture=null;
         adding=overall=excludePrevious=false;
         history=[];
         picked=null;
@@ -227,7 +282,7 @@
 </div>
 
 {/if}
-<svelte:window onscroll={()=>tip=null} onresize={()=>tip=null}/>
+<svelte:window onkeydown={navigate} onscroll={()=>tip=null} onresize={()=>tip=null}/>
 <dialog bind:this={dialog} onclose={closePicker} aria-label={overall?'Suggested swaps':adding?'Add publication':'Replace publication'}>
     {#if target || adding || overall}
         <div class="top"><h3>{overall?'Suggested swaps':adding?'Add publication':'Replace '+publicationName(target)}</h3><button onclick={()=>dialog.close()}>{overall?'Done':'Cancel'}</button></div>
@@ -250,10 +305,11 @@
             <div class="choices">
                 {#if overall}
                     {#key history.length}
-                    <div class="options">
+                    <div class="options" bind:this={swapList}>
                         {#each suggestions.swaps as option (option.previous)}
                             <button class:previewing={active===option}
-                                onpointerenter={()=>picked=option}
+                                aria-pressed={active===option}
+                                onpointermove={event=>{if(event.pointerType==='mouse' && (event.movementX || event.movementY)) picked=option}}
                                 onfocus={()=>picked=option}
                                 onclick={()=>picked=option}>
                                 {publicationName(option.previous)} → <b>{publicationName(option.row)}</b>
@@ -289,7 +345,15 @@
                 {#if options.length>40}<p>Showing 40 of {options.length} matches. Search to narrow the list.</p>{/if}
                 {/if}
             </div>
-            <div class="preview">
+            <div class="preview" use:trackpad role="group" aria-label="Totals preview" class:swipeable={overall && suggestions.swaps.length>1}
+                onpointerdown={startSwipe} onpointerup={finishSwipe} onpointercancel={()=>gesture=null}>
+                {#if overall && suggestions.swaps.length>1}
+                    <div class="browse">
+                        <button aria-label="Previous swap" title="Previous swap (←)" onclick={()=>browse(-1)}>←</button>
+                        <span aria-live="polite">Swap {position+1} of {suggestions.swaps.length}</span>
+                        <button aria-label="Next swap" title="Next swap (→)" onclick={()=>browse(1)}>→</button>
+                    </div>
+                {/if}
                 <div aria-live="polite" class="preview-title" class:swapTitle={overall} title={preview?publicationName(preview):''}>
                     {active ? publicationName(active.previous)+' → '+publicationName(active.row) : preview ? 'With '+publicationName(preview) : 'Current totals'}
                 </div>
@@ -375,6 +439,10 @@
     .avoid{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:12px}
     .picker{display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,1fr);gap:22px}
     button.apply{background:#254c6f;color:white}
+    .swipeable{touch-action:pan-y pinch-zoom;user-select:none;overscroll-behavior-x:contain}
+    .browse{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:13px;color:#254c6f}
+    .browse button{font-size:20px;line-height:1;min-width:44px;min-height:40px}
+    .browse button:hover{background:#edf5fa}
     .preview{min-width:0;font-variant-numeric:tabular-nums}
     .preview-title{font:600 17px/34px "Lyon Text Web",Georgia,serif;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#254c6f}
     .preview-title.swapTitle{white-space:normal;line-height:1.3}
