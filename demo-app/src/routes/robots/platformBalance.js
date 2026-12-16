@@ -30,7 +30,40 @@ export function rankReplacements(remaining,previous,candidates,values) {
         const improvement=baseline-cost(diff,item);
         const changes=item.signs.filter((v,i)=>v!==old.signs[i]).length;
         return {entry,improvement,changes,missing:item.missing};
-    }).sort((a,b)=>b.improvement-a.improvement || a.missing-b.missing || a.changes-b.changes);
+    }).sort(compareSwaps);
+}
+
+// One best improving swap per unpinned slot. Reuse candidate vectors across slots.
+export function suggestSwaps(selected,pins,pool,values) {
+    const current=selected.map(row=>vector(row,values));
+    const locked=new Set(pins);
+    const used=new Set(selected.map(row=>row.host));
+    const members=new Set(selected);
+    const candidates=pool.filter(r=>r.host && !members.has(r)).map(row=>vector(row,values));
+    const diff=new Int32Array(current[0]?.signs.length ?? 0);
+    for(const item of current) item.signs.forEach((v,j)=>diff[j]+=v);
+    const score=diff.reduce((s,x)=>s+x*x,0)+current.reduce((s,x)=>s+x.missing,0);
+    const swaps=[];
+    for(const old of current) {
+        if(locked.has(old.row)) continue;
+        const rest=diff.map((v,j)=>v-old.signs[j]);
+        const baseline=cost(rest,old);
+        let best;
+        for(const item of candidates) {
+            if(used.has(item.row.host) && item.row.host!==old.row.host) continue;
+            const improvement=baseline-cost(rest,item);
+            if(improvement<=0 || (best && improvement<best.improvement)) continue;
+            const changes=item.signs.filter((v,j)=>v!==old.signs[j]).length;
+            const option={previous:old.row,row:item.row,improvement,changes,missing:item.missing};
+            if(!best || compareSwaps(option,best)<0) best=option;
+        }
+        if(best) swaps.push(best);
+    }
+    return {score,swaps:swaps.sort(compareSwaps)};
+}
+
+function compareSwaps(a,b) {
+    return b.improvement-a.improvement || a.missing-b.missing || a.changes-b.changes;
 }
 
 function shuffled(items) {

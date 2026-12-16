@@ -236,3 +236,31 @@ test('replacement ranking prefers known values on ties and accounts for odd samp
     assert.deepEqual(ranked.map(r=>r.entry),[[0],[1],[null]]);
     assert.ok(ranked.every(r=>r.improvement===0));
 });
+
+import {suggestSwaps} from '../demo-app/src/routes/robots/platformBalance.js';
+
+test('overall swaps preserve pins, exclude occupied hosts and stop at a single-swap optimum',()=>{
+    const row=(host,v)=>({host,v});
+    const pinned=row('a',1), spare=row('b',1), blocked=row('a',0), eligible=row('c',0);
+    const values=r=>[r.v];
+    const selected=[pinned,spare];
+    const choices=[blocked,pinned,spare,eligible];
+    const {score,swaps}=suggestSwaps(selected,[pinned],choices,values);
+    assert.equal(score,4);
+    assert.deepEqual(swaps.map(s=>[s.previous,s.row,s.improvement]),[[spare,eligible,4]]);
+    assert.deepEqual(suggestSwaps([pinned,eligible],[pinned],choices,values),{score:0,swaps:[]});
+    assert.deepEqual(suggestSwaps(selected,selected,choices,values).swaps,[]);
+    assert.deepEqual(selected,[pinned,spare]);
+});
+
+test('overall swaps rank the best eligible change across the full sample and update its score',()=>{
+    const selected=startingSample(data.rows);
+    const pins=selected.slice(0,2);
+    const values=r=>platformRow(r,samplingColumns(false),'original',data.checks,false).cells.map(c=>c[0]);
+    const {score,swaps}=suggestSwaps(selected,pins,pool,values);
+    const first=swaps[0];
+    assert.ok(first.improvement>0);
+    assert.ok(swaps.every(s=>s.improvement<=first.improvement && !pins.includes(s.previous)));
+    const updated=selected.map(r=>r===first.previous?first.row:r);
+    assert.equal(suggestSwaps(updated,pins,pool,values).score,score-first.improvement);
+});

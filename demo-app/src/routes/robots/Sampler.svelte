@@ -48,9 +48,9 @@
     const matching = $derived(selected.filter(eligible));
     const capacity = $derived(new Set([...pool,...pins].map(r=>r.host || r)).size);
     const invalid = $derived(!Number.isInteger(total) || total<1 || total<pins.length);
-    function swap(previous,next) {
+    function swap(previous,next,lock=true) {
         selected=selected.map(r=>r===previous ? next : r);
-        pins=[...pins.filter(r=>r!==previous),next];
+        if(lock) pins=[...pins.filter(r=>r!==previous),next];
         additions=[];
         notice='';
     }
@@ -121,6 +121,7 @@
     <div class="controls toolbar">
         <label>Sample size<input type="number" min="1" step="1" bind:value={total}/></label>
         <button class="primary" disabled={invalid || !capacity} onclick={draw}>Balance sample</button>
+        <button disabled={!selected.length} onclick={()=>matrix.suggest()}>Suggest a swap</button>
         <button onclick={()=>addPublication()}>+ Add publication</button>
         {#if additions.length}<button class="text" title={'Remove '+publicationName(additions.at(-1).row)} onclick={undoAddition}>Undo add</button>{/if}
         <span class="stats" aria-live="polite">{selected.length} selected · {pins.length} pinned</span>
