@@ -2,7 +2,7 @@
     import { balancePlatforms } from './platformBalance.js';
     import { samplingColumns, platformRow, focusBots, pivotPlatforms } from './pivot.js';
     import Access from './Access.svelte';
-    import {accessBots,accessValues,accessCost,accessState,family,hostKey,newsOutlet,parent,repeatableRandom} from './access.js';
+    import {accessPreset,accessBots,accessValues,accessCost,accessState,family,hostKey,newsOutlet,parent,repeatableRandom} from './access.js';
     import {onMount} from 'svelte';
     import Pivot from './Pivot.svelte';
     import { untrack } from 'svelte';
@@ -111,7 +111,8 @@
             const cells=platformRow(row,columns,pivotSource,checks,direct,chosen).cells.map(c=>c[0]);
             return access?accessValues(checks[row.host],cells):cells;
         };
-        const next = balancePlatforms(pool,pins,total,values,key,access?accessCost:null,repeatable===true?repeatableRandom():Math.random);
+        const preset=repeatable===true && access && !pins.length ? accessPreset(pool) : null;
+        const next = preset ?? balancePlatforms(pool,pins,total,values,key,access?accessCost:null,repeatable===true?repeatableRandom():Math.random);
         // Preserve the positions of pinned rows wherever the new size allows.
         const free = next.slice(pins.length);
         const retained = selected.slice(0,next.length).filter(r=>pins.includes(r));
@@ -242,7 +243,7 @@
             <label class="check"><input type="checkbox" bind:checked={unique}/>One per known parent</label>
         </div>
         <p class="hint">Use Balance sample to redraw. The newsroom screen uses Palewire categories and a selection of tracker outlets. Parent groups use recorded ownership, directory labels and selected corrections. Unmapped parents count separately by host. Pins are kept.</p>
-        {#if access}<p>Targets an even split of named blocks and open rules for each crawler. One or two deals and lawsuits per company are secondary goals where available. Duplicate products count once.</p>{/if}
+        {#if access}<p>Favors more named open rules than blocks per crawler while keeping examples of both where possible. One or two deals and lawsuits per company are secondary goals where available. Duplicate products count once.</p>{/if}
         <label class="check"><input type="checkbox" bind:checked={showSupply}/>Show available hosts in the table</label>
         <label class="check"><input type="checkbox" bind:checked={direct}/>Named parties only</label>
         <p>{capacity.toLocaleString()} choices available including pins · {matching.length} of {selected.length} match filters</p>

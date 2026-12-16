@@ -4,13 +4,16 @@
     import {policy} from './sample.js';
     let {selected,checks,exportText,direct}=$props();
     const cells=$derived(selected.map(row=>accessBots.map(bot=>accessState(checks[row.host],bot))));
-    const states=['Blocked','Open','Partial','Unnamed','Unknown'];
+    const states=['Open','Blocked','Partial','Unnamed','Unknown'];
+    const counts=$derived(Object.fromEntries(states.map(state=>[state,accessBots.map((_,i)=>cells.filter(row=>row[i]===state).length)])));
+    const leading=$derived(counts.Open.filter((n,i)=>n>counts.Blocked[i]).length);
     const mark={Blocked:'B',Open:'O',Partial:'P',Unnamed:'·',Unknown:'?'};
 </script>
 <details open>
     <summary>Crawler access · {selected.length} publications · {accessBots.length} crawlers and controls</summary>
     <div class="legend">
-        {#each states as state}<span><b data-state={state}>{mark[state]}</b> {state}</span>{/each}
+        {#each states as state}<span><b data-state={state}>{mark[state]}</b> {state} {counts[state].reduce((a,b)=>a+b,0)}</span>{/each}
+        <span aria-live="polite">More open than blocked for {leading} of {accessBots.length}</span>
         <button onclick={()=>exportText(accessCsv(selected,checks,direct),'crawler-access')}>Export crawler data ↓</button>
     </div>
     <p>Only named rules count below. Unnamed means the crawler has no specific rule. Open means no restriction in the named robots.txt group. Actual access and licensing are separate. Hover for details or follow a publication link to its robots.txt.</p>
@@ -36,7 +39,7 @@
         {/each}
         </tbody>
         <tfoot>{#each states.slice(0,2) as state}
-            <tr><th>{state}</th>{#each accessBots as bot,j}<td title={bot+' · '+state}>{cells.filter(row=>row[j]===state).length}</td>{/each}</tr>
+            <tr><th>{state}</th>{#each accessBots as bot,j}<td class:lead={state==='Open' && counts.Open[j]>counts.Blocked[j]} title={bot+' · '+state}>{counts[state][j]}</td>{/each}</tr>
         {/each}</tfoot>
     </table>
     </div>
@@ -60,7 +63,7 @@
     a{color:inherit;text-decoration:none}
     a:hover{text-decoration:underline}
     [data-state=Blocked]{background:#f9dfdb;color:#862e25}
-    [data-state=Open]{background:#daf2e8;color:#10604e}
+    .lead,[data-state=Open]{background:#daf2e8;color:#10604e}
     [data-state=Partial]{background:#fff0c8;color:#75500c}
     [data-state=Unnamed]{color:#62717a}
 </style>

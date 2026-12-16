@@ -306,3 +306,24 @@ test('access sample uses named rules for every platform and keeps parent groups 
             assert.ok(sample.some(r=>accessState(data.checks[r.host],bot)===side),bot+' '+side);
     }
 });
+
+import {accessPreset} from '../demo-app/src/routes/robots/access.js';
+test('open-first preset preserves available rule sides and relationship examples',()=>{
+    const eligible=data.rows.filter(r=>r.name!=='Associated Press' && newsOutlet(r) && data.checks[r.host]?.rules &&
+        accessBots.some(b=>['Blocked','Open'].includes(accessState(data.checks[r.host],b))));
+    const sample=accessPreset(eligible);
+    assert.equal(sample.length,20);
+    const counts=state=>accessBots.map(bot=>sample.filter(r=>accessState(data.checks[r.host],bot)===state).length);
+    const open=counts('Open'), blocked=counts('Blocked');
+    assert.ok(open.reduce((a,b)=>a+b)>blocked.reduce((a,b)=>a+b));
+    assert.ok(open.filter((n,i)=>n>blocked[i]).length>accessBots.length/2);
+    for(const [i,bot] of accessBots.entries()){
+        for(const [state,values] of [['Open',open],['Blocked',blocked]])
+            if(eligible.some(r=>accessState(data.checks[r.host],bot)===state)) assert.ok(values[i]>0,bot+' '+state);
+    }
+    for(const [,company] of samplingColumns(true)) for(const kind of ['Deal','Lawsuit']){
+        const match=r=>r.companies?.[company]?.[kind];
+        if(eligible.some(match)) assert.ok([1,2].includes(sample.filter(match).length),company+' '+kind);
+    }
+    assert.equal(accessPreset(eligible.filter(r=>r!==sample[0])),null);
+});

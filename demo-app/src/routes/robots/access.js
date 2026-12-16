@@ -49,22 +49,44 @@ export function accessCsv(selected,checks,direct=false) {
         })))]);
 }
 
-// Coordinates arrive as checks minus nonchecks. Each company has equal weight.
-// The two independent targets reward coverage as well as balanced named rules.
+// Signed coordinates encode each named status separately. Prioritize coverage,
+// then favor more opens than blocks for each token and reward open evidence.
 const sizes=accessGroups.map(g=>g[2].length);
 export function accessCost(diff,extra) {
     const value=i=>diff[i]+(extra?extra[i]:0);
     const n=value(diff.length-1);
     let i=0,score=0;
     for(const size of sizes) {
-        for(let j=0;j<size*2;j++) score+=value(i++)**2/(size*2);
+        for(let j=0;j<size;j++) {
+            const blocked=(value(i++)+n)/2;
+            const open=(value(i++)+n)/2;
+            if(!blocked) score+=3*n*n;
+            if(!open) score+=3*n*n;
+            score+=n*(2*(n-open)+blocked);
+            if(open<=blocked) score+=n*n*1.5;
+        }
         for(let j=0;j<2;j++) {
             const count=(value(i++)+n)/2;
-            // A first example matters most. Beyond two there is no further reward.
-            score+=n*n*(count===0?0.12:count===1?0.02:0)+Math.max(0,count-2)**2*18;
+            if(!count) score+=n*n*8;
+            score+=Math.max(0,count-2)**2*600;
         }
     }
     return score;
+}
+// Stable 20-outlet preset selected from the December 2026 snapshot. Constrained
+// optimization retained each available side and 1–2 examples per recorded
+// relationship, favoring open majorities and then open counts over blocks.
+const openSample=[
+    'Amar Ujala','Asahi Shimbun','Bangor Daily News','Brisbane Times','Deseret News',
+    'Epoch Times','Florida Politics','Jornal do Brasil','Las Vegas Sun','Le Monde',
+    'Maryland Daily Record','Morning Brew','NRK','Oil City News','Rajasthan Patrika',
+    'Sahan Journal','Salon','Tampa Bay Times','The Globe and Mail','The Times of London'
+];
+export function accessPreset(pool) {
+    const rows=openSample.map(name=>pool.find(r=>r.name===name));
+    if(rows.some(r=>!r) || new Set(rows.map(family)).size!==rows.length ||
+        new Set(rows.map(hostKey)).size!==rows.length) return null;
+    return rows;
 }
 export function repeatableRandom() {
     let seed=47;

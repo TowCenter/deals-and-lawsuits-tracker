@@ -290,7 +290,8 @@
         </table>
     </div>
     <div class="foot">
-        <span>{balancedCount} of {totals.length} columns within one of an even split</span>
+        {#if access}<span>See Crawler access for named open and blocked totals.</span>
+        {:else}<span>{balancedCount} of {totals.length} columns within one of an even split</span>{/if}
         <span>Select a Deal or Lawsuit heading to search all publications.</span>
     </div>
 
@@ -307,7 +308,7 @@
             <button onclick={()=>dialog.close()}>{overall?'Done':'Cancel'}</button></div>
         {#if overall}
             {#if removing}
-                <p>These removals bring the sample closer to 50/50 after adjusting for sample size. Pinned publications stay in place.</p>
+                <p>These removals improve the active score after adjusting for sample size. Pinned publications stay in place.</p>
             {:else}
             <p>Best swap for each unpinned publication, ranked by improvement in the active balance score. Each swap keeps the other rows in place and leaves the new publication unpinned.</p>
             {/if}
@@ -407,7 +408,7 @@
                         <button class="apply" onclick={()=>applySuggestion(active)}>{removing?'Remove from sample':'Apply swap'}</button>
                     </div>
                     {#if removing}<p>This publication stays eligible for future draws. Undo is available until you close this dialog.</p>
-                    {:else if access}<p>Lower is better. The score prioritizes balanced named crawler rules, with a secondary target of one or two deals and lawsuits per company.</p>
+                    {:else if access}<p>Lower is better. The score favors more named opens than blocks, examples of both where possible and one or two deals and lawsuits per company.</p>
                     {:else}<p>Lower is better. The score adds up squared gaps between checks and outlines for each company and measure, plus one per unknown.</p>{/if}
                 {:else if overall && !removing}
                     <p>Current imbalance {Number(suggestions.score.toFixed(2))}</p>
