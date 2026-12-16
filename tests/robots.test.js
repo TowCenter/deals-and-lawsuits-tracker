@@ -327,3 +327,23 @@ test('open-first preset preserves available rule sides and relationship examples
     }
     assert.equal(accessPreset(eligible.filter(r=>r!==sample[0])),null);
 });
+
+test('retention preset keeps six originals in place with more opens and representative coverage',()=>{
+    const source=startingSample(data.rows);
+    const candidates=data.rows.filter(r=>r.name!=='Associated Press' && newsOutlet(r) && data.checks[r.host]?.rules &&
+        accessBots.some(b=>['Blocked','Open'].includes(accessState(data.checks[r.host],b))));
+    const rows=accessPreset(candidates,true);
+    assert.equal(rows.length,20);
+    assert.equal(rows.filter(r=>source.includes(r)).length,6);
+    assert.equal(rows.filter((r,i)=>source[i]===r).length,6);
+    const counts=side=>accessBots.map(bot=>rows.filter(r=>accessState(data.checks[r.host],bot)===side).length);
+    const open=counts('Open'),blocked=counts('Blocked');
+    assert.ok(open.reduce((a,b)=>a+b)>blocked.reduce((a,b)=>a+b));
+    for(const [i,bot] of accessBots.entries()) for(const [side,list] of [['Open',open],['Blocked',blocked]]) {
+        if(candidates.some(r=>accessState(data.checks[r.host],bot)===side)) assert.ok(list[i]>0,bot+' '+side);
+    }
+    for(const [,company] of samplingColumns(true)) for(const kind of ['Deal','Lawsuit']){
+        const match=r=>r.companies?.[company]?.[kind];
+        if(candidates.some(match)) assert.ok(rows.some(match),company+' '+kind);
+    }
+});

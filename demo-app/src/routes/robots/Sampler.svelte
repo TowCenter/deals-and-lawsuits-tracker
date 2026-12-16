@@ -37,10 +37,12 @@
         }
     }
     onMount(()=>{
-        if(location.hash==='#crawler-sample') {
+        const retain=location.hash==='#retain-original';
+        if(retain || location.hash==='#crawler-sample') {
             accessMode(true);
             excluded=rows.filter(r=>r.name==='Associated Press');
-            draw(true);
+            draw(true,retain);
+            if(retain) pins=selected.filter(r=>original.includes(r.name));
         }
     });
     let total = $state(original.length);
@@ -106,12 +108,12 @@
         edits=[];
         notice='';
     }
-    function draw(repeatable=false) {
+    function draw(repeatable=false,retain=false) {
         const values = row => {
             const cells=platformRow(row,columns,pivotSource,checks,direct,chosen).cells.map(c=>c[0]);
             return access?accessValues(checks[row.host],cells):cells;
         };
-        const preset=repeatable===true && access && !pins.length ? accessPreset(pool) : null;
+        const preset=repeatable===true && access && !pins.length ? accessPreset(pool,retain) : null;
         const next = preset ?? balancePlatforms(pool,pins,total,values,key,access?accessCost:null,repeatable===true?repeatableRandom():Math.random);
         // Preserve the positions of pinned rows wherever the new size allows.
         const free = next.slice(pins.length);
@@ -244,6 +246,7 @@
         </div>
         <p class="hint">Use Balance sample to redraw. The newsroom screen uses Palewire categories and a selection of tracker outlets. Parent groups use recorded ownership, directory labels and selected corrections. Unmapped parents count separately by host. Pins are kept.</p>
         {#if access}<p>Favors more named open rules than blocks per crawler while keeping examples of both where possible. One or two deals and lawsuits per company are secondary goals where available. Duplicate products count once.</p>{/if}
+        <p class="hint">Open a 20-publication sample in a new tab · <a href="#retain-original" target="_blank" rel="noopener">Keep original publications</a> · <a href="#crawler-sample" target="_blank" rel="noopener">Favor open rules</a></p>
         <label class="check"><input type="checkbox" bind:checked={showSupply}/>Show available hosts in the table</label>
         <label class="check"><input type="checkbox" bind:checked={direct}/>Named parties only</label>
         <p>{capacity.toLocaleString()} choices available including pins · {matching.length} of {selected.length} match filters</p>

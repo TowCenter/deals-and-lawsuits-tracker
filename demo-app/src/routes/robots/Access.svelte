@@ -1,6 +1,6 @@
 <script>
     import {accessBots,accessGroups,accessState,accessCsv,parent} from './access.js';
-    import {publicationName} from './balance.js';
+    import {publicationName,original} from './balance.js';
     import {policy} from './sample.js';
     let {selected,checks,exportText,direct}=$props();
     const cells=$derived(selected.map(row=>accessBots.map(bot=>accessState(checks[row.host],bot))));
@@ -10,7 +10,7 @@
     const mark={Blocked:'B',Open:'O',Partial:'P',Unnamed:'·',Unknown:'?'};
 </script>
 <details open>
-    <summary>Crawler access · {selected.length} publications · {accessBots.length} crawlers and controls</summary>
+    <summary>Crawler access · {selected.length} publications · {selected.filter(row=>original.includes(row.name)).length} from original sample · {accessBots.length} crawlers and controls</summary>
     <div class="legend">
         {#each states as state}<span><b data-state={state}>{mark[state]}</b> {state} {counts[state].reduce((a,b)=>a+b,0)}</span>{/each}
         <span aria-live="polite">More open than blocked for {leading} of {accessBots.length}</span>

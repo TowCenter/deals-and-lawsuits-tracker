@@ -82,8 +82,17 @@ const openSample=[
     'Maryland Daily Record','Morning Brew','NRK','Oil City News','Rajasthan Patrika',
     'Sahan Journal','Salon','Tampa Bay Times','The Globe and Mail','The Times of London'
 ];
-export function accessPreset(pool) {
-    const rows=openSample.map(name=>pool.find(r=>r.name===name));
+// Maximize overlap with the original list while retaining more opens than
+// blocks overall, both available rule sides and all available relationship
+// categories. Preserve the six returning outlets in their original slots.
+const retainedSample=[
+    'Amar Ujala','Los Angeles Times','Bangor Daily News','Missouri Independent','Business Insider',
+    'Deseret News','Epoch Times','Florida Politics','Jornal do Brasil','The Globe and Mail',
+    'Las Vegas Sun','Morning Brew','NRK','USA Today','Oil City News',
+    'Rajasthan Patrika','Chicago Tribune','Salon','MIT Technology Review','The Times of London'
+];
+export function accessPreset(pool,retain=false) {
+    const rows=(retain?retainedSample:openSample).map(name=>pool.find(r=>r.name===name));
     if(rows.some(r=>!r) || new Set(rows.map(family)).size!==rows.length ||
         new Set(rows.map(hostKey)).size!==rows.length) return null;
     return rows;
