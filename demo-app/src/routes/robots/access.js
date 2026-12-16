@@ -101,3 +101,32 @@ export function repeatableRandom() {
     let seed=47;
     return ()=>((seed=seed*16807%2147483647)/2147483647);
 }
+
+// Preserve the order of every other original outlet, even if its named rules
+// are partial or missing. Only the four open slots use the candidate screen.
+export function fourReplacements(originalRows,pool,checks) {
+    const replace=new Set(['The Seattle Times','Wisconsin State Journal','Associated Press','CNN']);
+    const excluded=originalRows.filter(row=>replace.has(row.name));
+    const pins=originalRows.filter(row=>!replace.has(row.name));
+    const used=new Set(pins.map(family));
+    const hosts=new Set(pins.map(hostKey));
+    const ranked=pool.filter(row=>!originalRows.includes(row)).map(row=>{
+        const margin=accessBots.reduce((sum,bot)=>{
+            const status=accessState(checks[row.host],bot);
+            return sum+Number(status==='Open')-Number(status==='Blocked');
+        },0);
+        return {row,margin};
+    }).sort((a,b)=>b.margin-a.margin);
+    const choices=[];
+    for(const {row} of ranked) {
+        if(used.has(family(row)) || hosts.has(hostKey(row))) continue;
+        choices.push(row);
+        used.add(family(row));
+        hosts.add(hostKey(row));
+        if(choices.length===excluded.length) break;
+    }
+    // Put a local newspaper in the Seattle Times slot when available.
+    const local=choices.findIndex(r=>r.name==='Las Vegas Sun');
+    if(local>0) choices.unshift(...choices.splice(local,1));
+    return {excluded,pins,selected:originalRows.map(row=>replace.has(row.name)?choices.shift():row).filter(Boolean)};
+}

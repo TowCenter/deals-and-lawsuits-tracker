@@ -347,3 +347,20 @@ test('retention preset keeps six originals in place with more opens and represen
         if(candidates.some(match)) assert.ok(rows.some(match),company+' '+kind);
     }
 });
+
+import {fourReplacements} from '../demo-app/src/routes/robots/access.js';
+test('four targeted changes preserve the 16 pinned slots and maximize the open margin',()=>{
+    const source=startingSample(data.rows);
+    const pool=data.rows.filter(r=>newsOutlet(r) && data.checks[r.host]?.rules &&
+        accessBots.some(b=>['Blocked','Open'].includes(accessState(data.checks[r.host],b))));
+    const {pins,excluded,selected}=fourReplacements(source,pool,data.checks);
+    assert.deepEqual(excluded.map(r=>r.name),['The Seattle Times','Associated Press','CNN','Wisconsin State Journal']);
+    assert.equal(pins.length,16);
+    assert.equal(selected.length,20);
+    assert.equal(new Set(selected.map(family)).size,20);
+    assert.ok(pins.every(row=>selected[source.indexOf(row)]===row));
+    assert.ok(excluded.every(row=>!selected.includes(row)));
+    const margin=r=>accessBots.reduce((s,b)=>s+Number(accessState(data.checks[r.host],b)==='Open')-Number(accessState(data.checks[r.host],b)==='Blocked'),0);
+    const best=pool.filter(r=>!source.includes(r)).map(margin).sort((a,b)=>b-a).slice(0,4);
+    assert.deepEqual(selected.filter(r=>!pins.includes(r)).map(margin).sort((a,b)=>b-a),best);
+});

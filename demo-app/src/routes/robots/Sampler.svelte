@@ -2,7 +2,7 @@
     import { balancePlatforms } from './platformBalance.js';
     import { samplingColumns, platformRow, focusBots, pivotPlatforms } from './pivot.js';
     import Access from './Access.svelte';
-    import {accessPreset,accessBots,accessValues,accessCost,accessState,family,hostKey,newsOutlet,parent,repeatableRandom} from './access.js';
+    import {fourReplacements,accessPreset,accessBots,accessValues,accessCost,accessState,family,hostKey,newsOutlet,parent,repeatableRandom} from './access.js';
     import {onMount} from 'svelte';
     import Pivot from './Pivot.svelte';
     import { untrack } from 'svelte';
@@ -38,7 +38,13 @@
     }
     onMount(()=>{
         const retain=location.hash==='#retain-original';
-        if(retain || location.hash==='#crawler-sample') {
+        if(location.hash==='#four-replacements') {
+            accessMode(true);
+            const sample=fourReplacements(startingSample(rows),pool,checks);
+            excluded=sample.excluded;
+            pins=sample.pins;
+            selected=sample.selected;
+        } else if(retain || location.hash==='#crawler-sample') {
             accessMode(true);
             excluded=rows.filter(r=>r.name==='Associated Press');
             draw(true,retain);
@@ -100,7 +106,7 @@
     const matching = $derived(selected.filter(eligible));
     const capacity = $derived(pins.length+new Set(pool.filter(r=>!pins.some(p=>key(p)===key(r))).map(key)).size);
     const duplicates=$derived(unique ? selected.filter((r,i)=>selected.findIndex(p=>key(p)===key(r))!==i) : []);
-    const outside=$derived(selected.filter(r=>!inScope(r)));
+    const outside=$derived(selected.filter(r=>!pins.includes(r) && !inScope(r)));
     const invalid = $derived(!Number.isInteger(total) || total<1 || total<pins.length);
     function swap(previous,next,lock=true) {
         selected=selected.map(r=>r===previous ? next : r);
@@ -211,7 +217,7 @@
     </div>
     {#if duplicates.length}<p class="warning">Shared parent · {[...new Set(duplicates.map(parent))].join(', ')}. Balance sample keeps pins and limits new picks to one per group.</p>{/if}
     {#if outside.length}<p class="warning">Outside the current screen · {outside.map(publicationName).join(', ')}. Balance sample updates unpinned rows.</p>{/if}
-    {#if conflicts.length}<p class="warning">Kept outside the current pool · {conflicts.map(publicationName).join(', ')}</p>{/if}
+    {#if conflicts.length}<p class="warning">{conflicts.length} pinned outside the current filters · {conflicts.map(publicationName).join(', ')}</p>{/if}
     {#if invalid && (selected.length || total!==0)}<p class="warning">Choose a whole number of at least {Math.max(1,pins.length)} to include your pins.</p>
     {:else if total>capacity}<p class="warning">Only {capacity} distinct choices are available. The draw will use all of them.</p>{/if}
 
@@ -246,7 +252,7 @@
         </div>
         <p class="hint">Use Balance sample to redraw. The newsroom screen uses Palewire categories and a selection of tracker outlets. Parent groups use recorded ownership, directory labels and selected corrections. Unmapped parents count separately by host. Pins are kept.</p>
         {#if access}<p>Favors more named open rules than blocks per crawler while keeping examples of both where possible. One or two deals and lawsuits per company are secondary goals where available. Duplicate products count once.</p>{/if}
-        <p class="hint">Open a 20-publication sample in a new tab · <a href="#retain-original" target="_blank" rel="noopener">Keep original publications</a> · <a href="#crawler-sample" target="_blank" rel="noopener">Favor open rules</a></p>
+        <p class="hint">Open a 20-publication sample in a new tab · <a href="#four-replacements" target="_blank" rel="noopener">Replace four originals</a> · <a href="#retain-original" target="_blank" rel="noopener">Keep six originals with more opens than blocks</a> · <a href="#crawler-sample" target="_blank" rel="noopener">Favor open rules</a></p>
         <label class="check"><input type="checkbox" bind:checked={showSupply}/>Show available hosts in the table</label>
         <label class="check"><input type="checkbox" bind:checked={direct}/>Named parties only</label>
         <p>{capacity.toLocaleString()} choices available including pins · {matching.length} of {selected.length} match filters</p>
