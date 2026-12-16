@@ -7,6 +7,32 @@ function vector(row, values) {
         missing: cells.filter(v => v == null).length};
 }
 
+function cost(diff,item) {
+    let score=item.missing;
+    for(let j=0;j<diff.length;j++){
+        const v=diff[j]+item.signs[j];
+        score+=v*v;
+    }
+    return score;
+}
+
+// Hold every other publication fixed. Their missing-value penalty is constant.
+export function rankReplacements(remaining,previous,candidates,values) {
+    const old=vector(previous,values);
+    const diff=new Int32Array(old.signs.length);
+    for(const entry of remaining) {
+        const {signs}=vector(entry,values);
+        for(let j=0;j<diff.length;j++) diff[j]+=signs[j];
+    }
+    const baseline=cost(diff,old);
+    return candidates.map(entry=>{
+        const item=vector(entry,values);
+        const improvement=baseline-cost(diff,item);
+        const changes=item.signs.filter((v,i)=>v!==old.signs[i]).length;
+        return {entry,improvement,changes,missing:item.missing};
+    }).sort((a,b)=>b.improvement-a.improvement || a.missing-b.missing || a.changes-b.changes);
+}
+
 function shuffled(items) {
     const copy = items.slice();
     for (let i=copy.length-1;i>0;i--) {
@@ -38,20 +64,12 @@ export function balancePlatforms(pool,pins,target,values) {
         function add(item,sign) {
             for(let j=0;j<dimensions;j++) diff[j]+=sign*item.signs[j];
         }
-        function cost(item) {
-            let score=item.missing;
-            for(let j=0;j<dimensions;j++){
-                const v=diff[j]+item.signs[j];
-                score+=v*v;
-            }
-            return score;
-        }
         function cheapest(current) {
             let choice=current;
-            let score=current ? cost(current) : Infinity;
+            let score=current ? cost(diff,current) : Infinity;
             for(const item of order) {
                 if(used.has(item.row.host)) continue;
-                const next=cost(item);
+                const next=cost(diff,item);
                 if(next<score) {choice=item;score=next;}
             }
             return choice;

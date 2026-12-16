@@ -1,6 +1,7 @@
 <script>
     import {tick} from 'svelte';
-    import {measures,platformRow,pivotPlatforms,combinedCsv,differences,replacementTotals} from './pivot.js';
+    import {rankReplacements} from './platformBalance.js';
+    import {samplingColumns,measures,platformRow,pivotPlatforms,combinedCsv,differences,replacementTotals} from './pivot.js';
     import {publicationName} from './balance.js';
     let {rows,choose,searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
     export function exportGrid() {
@@ -50,11 +51,16 @@
     const used=$derived(new Set(selected.map(r=>r.host)));
     const ranked=$derived.by(()=>{
         if (!target) return [];
-        const before=valuesFor(target);
-        return pool.filter(r=>!used.has(r.host)).map(row=>{
-            const next=valuesFor(row);
-            return {row,origin:next.origin,changes:differences(before,next,columns)};
-        }).sort((a,b)=>a.changes.length-b.changes.length);
+        const before=entries.find(e=>e.row===target);
+        if(!before) return [];
+        const remaining=entries.filter(e=>e!==before);
+        const candidates=pool.filter(r=>!used.has(r.host)).map(valuesFor);
+        const indices=samplingColumns(extended).flatMap(column=>
+            measures.map((_,j)=>columns.indexOf(column)*measures.length+j));
+        const values=entry=>indices.map(i=>entry.cells[i][0]);
+        return rankReplacements(remaining,before,candidates,values).map(({entry,improvement})=>({
+            row:entry.row,improvement,changes:differences(before,entry,columns)
+        }));
     });
     const options=$derived.by(()=>{
         const term=search.trim().toLowerCase();
@@ -190,7 +196,7 @@
 <dialog bind:this={dialog} onclose={()=>{target=null;adding=false;clearPreview()}} aria-label={adding?'Add publication':'Replace publication'}>
     {#if target || adding}
         <div class="top"><h3>{adding?'Add publication':'Replace '+publicationName(target)}</h3><button onclick={()=>dialog.close()}>Cancel</button></div>
-        <p>Hover or focus to preview totals. {adding?'Click to add and pin a publication without replacing any existing rows.':'Click to replace and pin a publication.'}</p>
+        <p>{adding?'Click to add and pin a publication without replacing any existing rows.':'Best balance first, aiming for 50/50 across each company’s robots, deals and lawsuits. Click to replace and pin.'} Hover or focus to preview totals.</p>
         <div class="picker">
             <div class="choices">
                 <input bind:this={searchField} class="search" type="search" aria-label={adding?'Search publications':'Search replacements'} placeholder="Search publications or hosts" bind:value={search} oninput={clearPreview}/>
@@ -204,7 +210,7 @@
                             {#if adding}
                                 <span>{option.blocked || (valuesFor(option.row).origin==='original'?'Original sample':checks[option.row.host]?.rules?'Current snapshot':'Current tracker · robots unknown')}</span>
                             {:else}
-                                <span>{option.changes.length ? option.changes.join(' · ') : 'Exact match across all visible columns'}</span>
+                                <span><strong>{option.improvement>0?'Improves balance':option.improvement<0?'Less balanced':'Same balance'}</strong> · {option.changes.length ? option.changes.join(' · ') : 'Exact match across all visible columns'}</span>
                             {/if}
                         </button>
                     {:else}

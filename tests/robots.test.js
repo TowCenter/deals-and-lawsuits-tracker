@@ -217,3 +217,22 @@ test('adding a publication previews only its checks, preserving previous rows an
         assert.deepEqual(replacementTotals(counts(entries),null,next),counts([...entries,next]));
     }
 });
+
+import {rankReplacements} from '../demo-app/src/routes/robots/platformBalance.js';
+
+test('replacement ranking favors whole-sample balance over an identical row',()=>{
+    const remaining=[[1,0,0],[1,0,0],[0,1,1]];
+    const previous=[1,0,0];
+    const best=[0,1,1];
+    const partial=[0,0,0];
+    const ranked=rankReplacements(remaining,previous,[previous,partial,best],r=>r);
+    assert.deepEqual(ranked.map(r=>r.entry),[best,partial,previous]);
+    assert.deepEqual(ranked.map(r=>r.improvement),[12,4,0]);
+    assert.deepEqual(rankReplacements(remaining,best,[previous],r=>r)[0].improvement,-12);
+});
+
+test('replacement ranking prefers known values on ties and accounts for odd samples',()=>{
+    const ranked=rankReplacements([[1],[0]],[0],[[null],[1],[0]],r=>r);
+    assert.deepEqual(ranked.map(r=>r.entry),[[0],[1],[null]]);
+    assert.ok(ranked.every(r=>r.improvement===0));
+});
