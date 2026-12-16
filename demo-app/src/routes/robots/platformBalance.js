@@ -33,6 +33,24 @@ export function rankReplacements(remaining,previous,candidates,values) {
     }).sort(compareSwaps);
 }
 
+// Normalize by size squared so shrinking the sample alone earns no improvement.
+export function suggestRemovals(selected,pins,values) {
+    const n=selected.length;
+    const items=selected.map(row=>vector(row,values));
+    const diff=new Int32Array(items[0]?.signs.length ?? 0);
+    for(const item of items) item.signs.forEach((v,j)=>diff[j]+=v);
+    const missing=items.reduce((sum,item)=>sum+item.missing,0);
+    const score=(diff.reduce((s,x)=>s+x*x,0)+missing)/(n*n || 1);
+    const swaps=[];
+    if(n>1) for(const item of items) {
+        if(pins.includes(item.row)) continue;
+        const next=diff.reduce((s,x,j)=>s+(x-item.signs[j])**2,missing-item.missing);
+        const improvement=score-next/((n-1)**2);
+        if(improvement>1e-12) swaps.push({previous:item.row,improvement});
+    }
+    return {score,swaps:swaps.sort((a,b)=>b.improvement-a.improvement)};
+}
+
 // One best improving swap per unpinned slot. Reuse candidate vectors across slots.
 export function suggestSwaps(selected,pins,pool,values) {
     const current=selected.map(row=>vector(row,values));

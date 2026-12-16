@@ -264,3 +264,16 @@ test('overall swaps rank the best eligible change across the full sample and upd
     const updated=selected.map(r=>r===first.previous?first.row:r);
     assert.equal(suggestSwaps(updated,pins,pool,values).score,score-first.improvement);
 });
+
+import {suggestRemovals} from '../demo-app/src/routes/robots/platformBalance.js';
+
+test('removals only recommend real proportional improvements and protect pins',()=>{
+    const rows=[[1],[1],[0]];
+    const values=r=>r;
+    const {swaps}=suggestRemovals(rows,[rows[0]],values);
+    assert.deepEqual(swaps.map(s=>s.previous),[rows[1]]);
+    assert.equal(suggestRemovals([[1],[1],[1]],[],values).swaps.length,0);
+    assert.equal(suggestRemovals([[0]],[],values).swaps.length,0);
+    assert.equal(suggestRemovals([[1],[0]],[],values).swaps.length,0);
+    assert.deepEqual(replacementTotals([3,4,5],{cells:[[1],[0],[null]]},null),[2,4,5]);
+});

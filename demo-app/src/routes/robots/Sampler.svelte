@@ -40,6 +40,7 @@
     function exclude(row) {
         if(pins.includes(row) || excluded.includes(row)) return;
         excluded=[...excluded,row];
+        if(edits.some(e=>e.row===row)) edits=[];
         exclusionSearch='';
         notice='';
     }
@@ -52,7 +53,7 @@
     let panel = $state('Sample');
     let showSupply = $state(false);
     const filterCount = $derived(rules.filter(r=>r.value || r.named).length);
-    let additions = $state.raw([]);
+    let edits = $state.raw([]);
     export function addPublication(row) {
         matrix.addPublication(row);
     }
@@ -69,7 +70,7 @@
     function swap(previous,next,lock=true) {
         selected=selected.map(r=>r===previous ? next : r);
         if(lock) pins=[...pins.filter(r=>r!==previous),next];
-        additions=[];
+        edits=[];
         notice='';
     }
     function draw() {
@@ -81,7 +82,7 @@
         const fill = [...pins.filter(r=>!retained.includes(r)),...free];
         let index=0;
         selected=next.map((_,i)=>retained.includes(selected[i]) ? selected[i] : fill[index++]);
-        additions=[];
+        edits=[];
         notice=selected.length<total ? 'Pool exhausted. Broaden the source or reduce the target.' : '';
     }
     function pin(r) {
@@ -89,21 +90,27 @@
     }
     function choose(r) {
         if(excluded.includes(r) || selected.includes(r) || (r.host && selected.some(p=>p.host===r.host))) return;
-        additions=[...additions,{row:r,previousSize:total}];
+        edits=[...edits,{row:r,previousSize:total}];
         selected=[...selected,r];
         pins=[...pins,r];
         total=Math.max(total || 0,selected.length);
         notice='';
     }
-    function undoAddition() {
-        const {row,previousSize}=additions.at(-1);
+    function undoEdit() {
+        const edit=edits.at(-1);
+        if(edit.restore) {
+            edit.restore();
+            edits=edits.slice(0,-1);
+            return;
+        }
+        const {row,previousSize}=edits.at(-1);
         if(total===selected.length) total=previousSize;
         selected=selected.filter(r=>r!==row);
         pins=pins.filter(r=>r!==row);
-        additions=additions.slice(0,-1);
+        edits=edits.slice(0,-1);
     }
     function importSaved() {
-        additions=[];
+        edits=[];
         let skipped=0;
         for (const r of saved) {
             if(excluded.includes(r)) skipped++;
@@ -124,15 +131,23 @@
         source="all";
         pins=[];
         total=original.length;
-        additions=[];
+        edits=[];
         notice=selected.length<original.length ? 'Restored the original publications except those excluded. Use Add publication to fill open places.' : 'Original publication list and 2026 values restored. Pin any you want to keep before redrawing.';
     }
-    function remove(r) {
-        additions=[];
-        selected=selected.filter(p=>p!==r);
-        pins=pins.filter(p=>p!==r);
-
+    function remove(r,fromDialog=false) {
+        const index=selected.indexOf(r);
+        if(index<0 || pins.includes(r)) return;
+        const previousSize=total;
+        selected=selected.filter(row=>row!==r);
+        total=selected.length;
         notice='';
+        function restoreRow() {
+            selected=[...selected.slice(0,index),r,...selected.slice(index)];
+            total=previousSize;
+        }
+        if(fromDialog || excluded.includes(r)) edits=[];
+        else edits=[...edits,{row:r,restore:restoreRow}];
+        return restoreRow;
     }
 </script>
 
@@ -142,7 +157,10 @@
         <button class="primary" disabled={invalid || !capacity} onclick={draw}>Balance sample</button>
         <button disabled={!selected.length} onclick={()=>matrix.suggest()}>Suggest a swap</button>
         <button onclick={()=>addPublication()}>+ Add publication</button>
-        {#if additions.length}<button class="text" title={'Remove '+publicationName(additions.at(-1).row)} onclick={undoAddition}>Undo add</button>{/if}
+        {#if edits.length}
+            {@const last=edits.at(-1)}
+            <button class="text" title={(last.restore?'Restore ':'Remove ')+publicationName(last.row)} onclick={undoEdit}>{last.restore?'Undo removal':'Undo add'}</button>
+        {/if}
         <span class="stats" aria-live="polite">{selected.length} selected · {pins.length} pinned</span>
         {#if excluded.length}
             <button class="text" onclick={()=>{settings=true;panel='Exclusions'}}>{excluded.length} excluded</button>
@@ -152,7 +170,7 @@
         {#if saved.length}<button onclick={importSaved}>Pin table selections ({saved.length})</button>{/if}
     </div>
     {#if conflicts.length}<p class="warning">Kept outside the current pool · {conflicts.map(publicationName).join(', ')}</p>{/if}
-    {#if invalid}<p class="warning">Choose a whole number of at least {Math.max(1,pins.length)} to include your pins.</p>
+    {#if invalid && (selected.length || total!==0)}<p class="warning">Choose a whole number of at least {Math.max(1,pins.length)} to include your pins.</p>
     {:else if total>capacity}<p class="warning">Only {capacity} distinct hosts are available. The draw will use all of them.</p>{/if}
 
     {#if settings}
@@ -241,7 +259,7 @@
         {:else if panel==='Publications'}
         <button onclick={()=>addPublication()}>+ Add publication</button>
         {#if selected.length}
-        <button onclick={()=>{selected=[];pins=[];notice='';additions=[]}}>Clear sample</button>
+        <button onclick={()=>{selected=[];pins=[];notice='';edits=[]}}>Clear sample</button>
         <p>Each row lists all companies in the current tracker for this publication. Affected publications are marked with *. Changing conditions highlights matches in the existing sample until you redraw.</p>
         <div class="scroll list">
             <table>
@@ -267,7 +285,7 @@
                             <td>
                                 <button class:primary={pins.includes(r)} onclick={()=>pin(r)}>{pins.includes(r)?'Unpin':'Pin'}</button>
                                 <button onclick={()=>matrix.replace(r)}>Replace</button>
-                                <button onclick={()=>remove(r)}>Remove</button>
+                                <button disabled={pins.includes(r)} onclick={()=>remove(r)}>Remove</button>
                             </td>
                         </tr>
                     {/each}

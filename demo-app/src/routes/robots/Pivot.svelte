@@ -1,6 +1,6 @@
 <script>
     import {tick} from 'svelte';
-    import {rankReplacements,suggestSwaps} from './platformBalance.js';
+    import {rankReplacements,suggestSwaps,suggestRemovals} from './platformBalance.js';
     import {samplingColumns,measures,platformRow,pivotPlatforms,combinedCsv,differences,replacementTotals} from './pivot.js';
     import {publicationName} from './balance.js';
     let {rows,exclude,remove,choose,searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
@@ -27,7 +27,10 @@
     const indices=$derived(samplingColumns(extended).flatMap(column=>
         measures.map((_,j)=>columns.indexOf(column)*measures.length+j)));
     const values=entry=>indices.map(i=>entry.cells[i][0]);
-    const suggestions=$derived(overall ? suggestSwaps(selected,pins,pool,row=>values(valuesFor(row))) : null);
+    let removing=$state(false);
+    const suggestionTitle=$derived(removing?'Suggested removals':'Suggested swaps');
+    const sampleValues=row=>values(valuesFor(row));
+    const suggestions=$derived(!overall ? null : removing ? suggestRemovals(selected,pins,sampleValues) : suggestSwaps(selected,pins,pool,sampleValues));
     const active=$derived(overall ? picked ?? suggestions.swaps[0] : null);
     const position=$derived(active ? suggestions.swaps.indexOf(active) : -1);
     let swapList=$state();
@@ -85,7 +88,7 @@
     }
     const preview=$derived(overall ? active?.row : hovered ?? focused);
     const outgoing=$derived(overall ? active?.previous : target);
-    const proposed=$derived(preview ? replacementTotals(totals,outgoing?valuesFor(outgoing):null,valuesFor(preview)) : totals);
+    const proposed=$derived(preview || active ? replacementTotals(totals,outgoing?valuesFor(outgoing):null,preview?valuesFor(preview):null) : totals);
     function clearPreview() {
         hovered=null;
         focused=null;
@@ -140,17 +143,19 @@
         clearPreview();
         picked=null;
         if(undo) {
-            swap(option.row,option.previous,false);
+            if(option.restore) option.restore();
+            else swap(option.row,option.previous,false);
             history=history.slice(0,-1);
         } else {
-            swap(option.previous,option.row,false);
+            if(option.row) swap(option.previous,option.row,false);
+            else option={...option,restore:remove(option.previous,true)};
             history=[...history,option];
         }
     }
     function closePicker() {
         target=null;
         gesture=null;
-        adding=overall=excludePrevious=false;
+        adding=overall=removing=excludePrevious=false;
         history=[];
         picked=null;
         clearPreview();
@@ -240,6 +245,9 @@
                                         <path d="M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4"/>
                                     </svg>
                                 </button>
+                                <button class="action remove" disabled={pinned} title={pinned?'Unpin to remove':'Remove from sample'} aria-label={'Remove '+name+' from sample'} onclick={()=>remove(e.row)}>
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                                </button>
                             </div>
                         </th>
                         {#each e.cells as [value,info],i}
@@ -283,16 +291,24 @@
 
 {/if}
 <svelte:window onkeydown={navigate} onscroll={()=>tip=null} onresize={()=>tip=null}/>
-<dialog bind:this={dialog} onclose={closePicker} aria-label={overall?'Suggested swaps':adding?'Add publication':'Replace publication'}>
+<dialog bind:this={dialog} onclose={closePicker} aria-label={overall?suggestionTitle:adding?'Add publication':'Replace publication'}>
     {#if target || adding || overall}
-        <div class="top"><h3>{overall?'Suggested swaps':adding?'Add publication':'Replace '+publicationName(target)}</h3><button onclick={()=>dialog.close()}>{overall?'Done':'Cancel'}</button></div>
+        <div class="top"><h3>{overall?suggestionTitle:adding?'Add publication':'Replace '+publicationName(target)}</h3>
+            {#if overall}
+                <button onclick={()=>{picked=null;removing=!removing}}>{removing?'Suggest swaps':'Suggest removals'}</button>
+            {/if}
+            <button onclick={()=>dialog.close()}>{overall?'Done':'Cancel'}</button></div>
         {#if overall}
+            {#if removing}
+                <p>These removals bring the sample closer to 50/50 after adjusting for sample size. Pinned publications stay in place.</p>
+            {:else}
             <p>Best swap for each unpinned publication, ranked by how much it brings the sample closer to 50/50. Each swap keeps the other rows in place and leaves the new publication unpinned.</p>
+            {/if}
             <div class="top" aria-live="polite">
                 {#if history.length}
                     {@const last=history.at(-1)}
-                    <span>Applied {history.length} · {publicationName(last.previous)} → {publicationName(last.row)}</span>
-                    <button onclick={()=>applySuggestion(last,true)}>Undo swap</button>
+                    <span>Applied {history.length} · {last.row?publicationName(last.previous)+' → '+publicationName(last.row):'Removed '+publicationName(last.previous)}</span>
+                    <button onclick={()=>applySuggestion(last,true)}>{last.row?'Undo swap':'Undo removal'}</button>
                 {/if}
             </div>
         {:else}
@@ -304,7 +320,7 @@
         <div class="picker">
             <div class="choices">
                 {#if overall}
-                    {#key history.length}
+                    {#key history.length+':'+removing}
                     <div class="options" bind:this={swapList}>
                         {#each suggestions.swaps as option (option.previous)}
                             <button class:previewing={active===option}
@@ -312,11 +328,11 @@
                                 onpointermove={event=>{if(event.pointerType==='mouse' && (event.movementX || event.movementY)) picked=option}}
                                 onfocus={()=>picked=option}
                                 onclick={()=>picked=option}>
-                                {publicationName(option.previous)} → <b>{publicationName(option.row)}</b>
+                                {publicationName(option.previous)}{#if option.row} → <b>{publicationName(option.row)}</b>{/if}
                                 <span>{Number((100*option.improvement/suggestions.score).toPrecision(2))}% less imbalance</span>
                             </button>
                         {:else}
-                            <p>{pins.length===selected.length?'All publications are pinned. Unpin one to see suggestions.':'No single swap improves balance with the current pins and filters.'}</p>
+                            <p>{pins.length===selected.length?'All publications are pinned. Unpin one to see suggestions.':removing?'No single removal improves balance. You can still remove a publication using × in the table.':'No single swap improves balance with the current pins and filters.'}</p>
                         {/each}
                     </div>
                     {/key}
@@ -349,15 +365,15 @@
                 onpointerdown={startSwipe} onpointerup={finishSwipe} onpointercancel={()=>gesture=null}>
                 {#if overall && suggestions.swaps.length>1}
                     <div class="browse">
-                        <button aria-label="Previous swap" title="Previous swap (←)" onclick={()=>browse(-1)}>←</button>
-                        <span aria-live="polite">Swap {position+1} of {suggestions.swaps.length}</span>
-                        <button aria-label="Next swap" title="Next swap (→)" onclick={()=>browse(1)}>→</button>
+                        <button aria-label={removing?'Previous removal':'Previous swap'} title="Previous (←)" onclick={()=>browse(-1)}>←</button>
+                        <span aria-live="polite">{removing?'Removal':'Swap'} {position+1} of {suggestions.swaps.length}</span>
+                        <button aria-label={removing?'Next removal':'Next swap'} title="Next (→)" onclick={()=>browse(1)}>→</button>
                     </div>
                 {/if}
                 <div aria-live="polite" class="preview-title" class:swapTitle={overall} title={preview?publicationName(preview):''}>
-                    {active ? publicationName(active.previous)+' → '+publicationName(active.row) : preview ? 'With '+publicationName(preview) : 'Current totals'}
+                    {active && removing ? 'Without '+publicationName(active.previous) : active ? publicationName(active.previous)+' → '+publicationName(active.row) : preview ? 'With '+publicationName(preview) : 'Current totals'}
                 </div>
-                <table aria-label={adding?'Addition totals by platform':'Replacement totals by platform'}>
+                <table aria-label={removing?'Removal totals by platform':adding?'Addition totals by platform':'Replacement totals by platform'}>
                     <thead><tr><th>Platform</th><th>Robots</th><th>Deals</th><th>Lawsuits</th></tr></thead>
                     <tbody>
                         {#each columns as column,i}
@@ -376,11 +392,16 @@
                 </table>
                 {#if active}
                     <div class="top">
-                        <span>Imbalance {suggestions.score} → {suggestions.score-active.improvement}</span>
-                        <button class="apply" onclick={()=>applySuggestion(active)}>Apply swap</button>
+                        {#if removing}
+                            <span>{selected.length} → {selected.length-1} publications · {Number((100*active.improvement/suggestions.score).toPrecision(2))}% less imbalance</span>
+                        {:else}
+                            <span>Imbalance {suggestions.score} → {suggestions.score-active.improvement}</span>
+                        {/if}
+                        <button class="apply" onclick={()=>applySuggestion(active)}>{removing?'Remove from sample':'Apply swap'}</button>
                     </div>
-                    <p>Lower is better. The score adds up squared gaps between checks and outlines for each company and measure, plus one per unknown.</p>
-                {:else if overall}
+                    {#if removing}<p>This publication stays eligible for future draws. Undo is available until you close this dialog.</p>
+                    {:else}<p>Lower is better. The score adds up squared gaps between checks and outlines for each company and measure, plus one per unknown.</p>{/if}
+                {:else if overall && !removing}
                     <p>Current imbalance {suggestions.score}</p>
                 {:else}
                 <p>{!preview ? 'Totals count check marks across the sample.' : proposed.every((n,i)=>n===totals[i]) ? 'All totals stay the same.' : 'Changed cells show current → proposed totals.'}</p>
@@ -422,6 +443,8 @@
     small{margin-left:6px;color:#186259}
     .cell,.action{border:none;border-radius:0;background:transparent}
     .action{color:#53697b;display:grid;place-items:center;flex:0 0 24px;height:min(var(--row),24px);padding:0;border-radius:3px}
+    .action.remove:hover:enabled{background:#f4d4d4;color:#872b2b}
+    .action.remove:disabled{opacity:.35;cursor:default}
     .action:focus-visible,.cell:focus-visible{outline:2px solid #254c6f;outline-offset:-2px}
     .cell{display:grid;place-items:center;height:var(--row);width:100%;padding:0 3px;min-width:33px}
     i{box-sizing:border-box;display:inline-grid;place-items:center;vertical-align:middle;width:16px;height:16px;border:1px solid #aab8c2;border-radius:3px;color:white;font:700 14px/1 Arial,sans-serif}
