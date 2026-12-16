@@ -1,9 +1,10 @@
 <script>
+    import {parent,accessValues,accessCost} from './access.js';
     import {tick} from 'svelte';
     import {rankReplacements,suggestSwaps,suggestRemovals} from './platformBalance.js';
     import {samplingColumns,measures,platformRow,pivotPlatforms,combinedCsv,differences,replacementTotals} from './pivot.js';
     import {publicationName} from './balance.js';
-    let {rows,exclude,remove,choose,searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
+    let {access,key,blockedReason,rows,exclude,remove,choose,searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
     export function exportGrid() {
         exportText(combinedCsv(entries,columns),'platform-comparison');
     }
@@ -26,11 +27,15 @@
     let picked=$state.raw(null);
     const indices=$derived(samplingColumns(extended).flatMap(column=>
         measures.map((_,j)=>columns.indexOf(column)*measures.length+j)));
-    const values=entry=>indices.map(i=>entry.cells[i][0]);
+    const metric=$derived(access?accessCost:null);
+    const values=entry=>{
+        const cells=indices.map(i=>entry.cells[i][0]);
+        return access?accessValues(checks[entry.row.host],cells):cells;
+    };
     let removing=$state(false);
     const suggestionTitle=$derived(removing?'Suggested removals':'Suggested swaps');
     const sampleValues=row=>values(valuesFor(row));
-    const suggestions=$derived(!overall ? null : removing ? suggestRemovals(selected,pins,sampleValues) : suggestSwaps(selected,pins,pool,sampleValues));
+    const suggestions=$derived(!overall ? null : removing ? suggestRemovals(selected,pins,sampleValues,metric) : suggestSwaps(selected,pins,pool,sampleValues,key,metric));
     const active=$derived(overall ? picked ?? suggestions.swaps[0] : null);
     const position=$derived(active ? suggestions.swaps.indexOf(active) : -1);
     let swapList=$state();
@@ -106,23 +111,24 @@
     // excludes other publications on a host already committed by a pin.
     const supply=$derived.by(()=>{
         if(!showSupply) return [];
-        const locked=new Set(pins.map(r=>r.host));
+        const locked=new Set(pins.map(key));
         const buckets=totals.map(()=>[new Set(),new Set()]);
-        for(const r of [...pins,...pool.filter(r=>!locked.has(r.host))]) {
+        for(const r of [...pins,...pool.filter(r=>!locked.has(key(r)))]) {
             valuesFor(r).cells.forEach(([v],i)=>{
-                if(v!==null) buckets[i][v].add(r.host);
+                if(v!==null) buckets[i][v].add(key(r));
             });
         }
         return buckets.map(([no,yes])=>[no.size,yes.size]);
     });
-    const used=$derived(new Set(selected.map(r=>r.host)));
+
     const ranked=$derived.by(()=>{
         if (!target) return [];
         const before=entries.find(e=>e.row===target);
         if(!before) return [];
         const remaining=entries.filter(e=>e!==before);
-        const candidates=pool.filter(r=>!used.has(r.host)).map(valuesFor);
-        return rankReplacements(remaining,before,candidates,values).map(({entry,improvement})=>({
+        const others=remaining.map(e=>e.row);
+        const candidates=pool.filter(r=>r!==target && !blockedReason(r,others)).map(valuesFor);
+        return rankReplacements(remaining,before,candidates,values,metric).map(({entry,improvement})=>({
             row:entry.row,improvement,changes:differences(before,entry,columns)
         }));
     });
@@ -131,7 +137,7 @@
         const found=row=>[publicationName(row),row.name,row.host,row.site?.name,...row.names].join(' ').toLowerCase().includes(term);
         if(!adding) return ranked.filter(({row})=>found(row));
         return rows.filter(found).map(row=>({row,blocked:selected.includes(row) ? 'Already selected' :
-            row.host && used.has(row.host) ? 'Host already selected' : ''}));
+            blockedReason(row,selected)}));
     });
     export async function suggest() {
         clearPreview();
@@ -205,6 +211,7 @@
         <div class="tooltip" role="tooltip" style:left={tip.x+'px'} style:top={tip.y+'px'} style:width={tip.width+'px'} class:above={tip.above}>{tip.text}</div>
     {/if}
     {#if showSupply}<p>Available counts include pins and eligible hosts. Each column is counted separately. Publications can overlap across columns.</p>{/if}
+    {#if access}<p>In the platform summary, a robots check means at least one crawler is blocked, including by a general rule. An outline does not establish open access.</p>{/if}
     {#if extended}<p>Product variants share a company. Balancing uses Perplexity Pro and Grok3 once each to avoid double weighting.</p>{/if}
     <div class="sheet" onscroll={()=>tip=null}>
         <table aria-label="Robots, deals and lawsuits by platform">
@@ -232,7 +239,7 @@
                     <tr>
                         <th class="name" scope="row">
                             <div class="publication">
-                                <span class="title" title={name}>{name}</span>
+                                <span class="title" title={name+' · '+(parent(e.row)||'Parent unrecorded')}>{name}</span>
                                 {#if mixed && e.origin==='current'}<small>Current</small>{/if}
                                 <button class="action" aria-label={(pinned?'Unpin ':'Pin ')+name} title={pinned?'Unpin':'Pin'} aria-pressed={pinned} onclick={()=>pin(e.row)}>
                                     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -302,7 +309,7 @@
             {#if removing}
                 <p>These removals bring the sample closer to 50/50 after adjusting for sample size. Pinned publications stay in place.</p>
             {:else}
-            <p>Best swap for each unpinned publication, ranked by how much it brings the sample closer to 50/50. Each swap keeps the other rows in place and leaves the new publication unpinned.</p>
+            <p>Best swap for each unpinned publication, ranked by improvement in the active balance score. Each swap keeps the other rows in place and leaves the new publication unpinned.</p>
             {/if}
             <div class="top" aria-live="polite">
                 {#if history.length}
@@ -312,7 +319,7 @@
                 {/if}
             </div>
         {:else}
-        <p>{adding?'Click to add and pin a publication without replacing any existing rows.':'Best balance first, aiming for 50/50 across each company’s robots, deals and lawsuits. Click to replace and pin.'} Hover or focus to preview totals.</p>
+        <p>{adding?'Click to add and pin a publication without replacing any existing rows.':'Best balance first using your sample settings. Click to replace and pin.'} Hover or focus to preview totals.</p>
         {/if}
         {#if target && !pins.includes(target)}
             <label class="avoid"><input type="checkbox" bind:checked={excludePrevious}/> Exclude {publicationName(target)} from future draws and suggestions this session</label>
@@ -395,14 +402,15 @@
                         {#if removing}
                             <span>{selected.length} → {selected.length-1} publications · {Number((100*active.improvement/suggestions.score).toPrecision(2))}% less imbalance</span>
                         {:else}
-                            <span>Imbalance {suggestions.score} → {suggestions.score-active.improvement}</span>
+                            <span>Imbalance {Number(suggestions.score.toFixed(2))} → {Number((suggestions.score-active.improvement).toFixed(2))}</span>
                         {/if}
                         <button class="apply" onclick={()=>applySuggestion(active)}>{removing?'Remove from sample':'Apply swap'}</button>
                     </div>
                     {#if removing}<p>This publication stays eligible for future draws. Undo is available until you close this dialog.</p>
+                    {:else if access}<p>Lower is better. The score prioritizes balanced named crawler rules, with a secondary target of one or two deals and lawsuits per company.</p>
                     {:else}<p>Lower is better. The score adds up squared gaps between checks and outlines for each company and measure, plus one per unknown.</p>{/if}
                 {:else if overall && !removing}
-                    <p>Current imbalance {suggestions.score}</p>
+                    <p>Current imbalance {Number(suggestions.score.toFixed(2))}</p>
                 {:else}
                 <p>{!preview ? 'Totals count check marks across the sample.' : proposed.every((n,i)=>n===totals[i]) ? 'All totals stay the same.' : 'Changed cells show current → proposed totals.'}</p>
                 {/if}

@@ -1,0 +1,72 @@
+import {link} from './company.js';
+import profiles from './profiles.json' with {type:'json'};
+import {samplingColumns} from './pivot.js';
+import {csvText,policy} from './sample.js';
+
+// Newsroom screen, not a claim that every publication in a directory is news.
+const specialist=new Set([...profiles.specialist,'Cooking','Games','The Athletic','Wirecutter','Onion','The Onion','Bon Appetit','Baffler','MSN','Eater','Curbed','Paris Review','London Review of Books','New York Review of Books','Discovery','National Geographic','Pulitzer Center','The Shade Room','AeroTime Hub','Worth Magazine','Sky','Fanatik.ro','Airways','Little Green Footballs','Gawker','Desert Oracle','Oldie','The Strategist','Grub Street','Buzzfeed News']);
+const additional=new Set('20 Minuten|Adressavisen|Aftonbladet|Alabama Reflector|Alaska Beacon|ANI|Antara|Arizona Mirror|Arkansas Advocate|Australian Associated Press|Barron’s|Belfast Live|Birmingham Live|Blick|Brisbane Times|Bristol Post|Business Insider|CBC.ca|Daily Montanan|De Telegraaf|Der Standard|Devon Live|Dublin Live|DW English|Edinburgh Live|EFE|GB News|Herald Sun (Australia)|Hong Kong Free Press|ici.radio-canada.ca|Il Sole 24 Ore|Infobae|Kyodo News|La Provence|Les Échos|Liverpool Echo|MarketWatch|MinnPost|Nevada Current|news.com.au|Ouest-France|Radio France|Stateline|The Canadian Press|The Chosun Daily|The Sydney Morning Herald|The Times of London|The Virginian-Pilot|United Press International (UPI)|Yonhap|Deutsche Welle|The New York Times|Associated Press|USA Today|The Globe and Mail|CNN|Philadelphia Tribune|Chicago Tribune|The Wall Street Journal'.split('|'));
+export function newsOutlet(r) {
+    if(!r.host || specialist.has(r.name)) return false;
+    return !!r.site || additional.has(r.name) || /(?: Gazette| Tribune| Herald| Daily News| Sentinel| Chronicle| Observer| Courier| Beacon| Mirror| Times| Daily Press| Journal| News| Post| Democrat| Echo| Leader| Dispatch| Ledger| Reporter| Standard| Independent| Sun)$|^Axios |^K[A-Z]{3}-TV$|^W[A-Z]{3}-TV$/.test(r.name);
+}
+// Additional common ownership documented by Tribune and reporting on the eight papers.
+// https://www.tribpub.com/about-us/
+// https://www.washingtonpost.com/technology/2024/04/30/chicago-tribune-open-ai-microsoft-lawsuit/
+const alden=new Set(['Chicago Tribune','New York Daily News','The Denver Post','The Orange County Register','The Mercury News','Mercury News','Sun Sentinel (Florida)','Orlando Sentinel','The Pioneer Press','Hartford Courant','Daily Press','The Virginian-Pilot','The Morning Call']);
+// https://www.mediahuis.com/en/brands
+const mediahuis=new Set(['Independent.ie','Irish Independent','Belfast Telegraph','De Telegraaf','NRC','De Standaard']);
+export const parent=r=>mediahuis.has(r.name)?'Mediahuis':alden.has(r.name)?'Alden Global Capital': Object.hasOwn(profiles.owners,r.name)?profiles.owners[r.name]:'';
+export const hostKey=r=>r.host||r;
+export const family=r=>parent(r)?'parent:'+parent(r):hostKey(r);
+export const accessGroups=samplingColumns(true).map(([name,company,bots])=>[
+    company==='xAI'?'Grok / Grok3':company==='Perplexity'?'Perplexity / Pro':name,
+    company,company==='OpenAI'?[...bots,'GPTBot']:bots
+]);
+export const accessBots=accessGroups.flatMap(c=>c[2]);
+export function accessState(check,bot) {
+    const [status,basis]=policy(check,bot);
+    return basis==='Named'?status:check?.rules?'Unnamed':'Unknown';
+}
+// Separate targets for each side. Partial, wildcard and missing rules fill neither.
+export function accessValues(check,cells) {
+    const values=[];
+    accessGroups.forEach(([,company,bots],i)=>{
+        for(const bot of bots){
+            const status=accessState(check,bot);
+            values.push(Number(status==='Blocked'),Number(status==='Open'));
+        }
+        values.push(cells[i*3+1],cells[i*3+2]);
+    });
+    values.push(1); // constant coordinate tracks sample size in signed vectors
+    return values;
+}
+export function accessCsv(selected,checks,direct=false) {
+    return csvText([['Publication','Host','Recorded parent','Platform','Company','Crawler','Deal','Lawsuit','Named rule','Effective status','Basis','Checked UTC','Robots URL'],
+        ...selected.flatMap(r=>accessGroups.flatMap(([platform,company,bots])=>bots.map(bot=>{
+            const check=checks[r.host];
+            return [r.name,r.host,parent(r),platform,company,bot,link(r,'Deal',company,direct),link(r,'Lawsuit',company,direct),accessState(check,bot),...policy(check,bot),check?.at,check?.url];
+        })))]);
+}
+
+// Coordinates arrive as checks minus nonchecks. Each company has equal weight.
+// The two independent targets reward coverage as well as balanced named rules.
+const sizes=accessGroups.map(g=>g[2].length);
+export function accessCost(diff,extra) {
+    const value=i=>diff[i]+(extra?extra[i]:0);
+    const n=value(diff.length-1);
+    let i=0,score=0;
+    for(const size of sizes) {
+        for(let j=0;j<size*2;j++) score+=value(i++)**2/(size*2);
+        for(let j=0;j<2;j++) {
+            const count=(value(i++)+n)/2;
+            // A first example matters most. Beyond two there is no further reward.
+            score+=n*n*(count===0?0.12:count===1?0.02:0)+Math.max(0,count-2)**2*18;
+        }
+    }
+    return score;
+}
+export function repeatableRandom() {
+    let seed=47;
+    return ()=>((seed=seed*16807%2147483647)/2147483647);
+}

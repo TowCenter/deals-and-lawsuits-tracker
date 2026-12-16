@@ -1,6 +1,9 @@
 <script>
     import { balancePlatforms } from './platformBalance.js';
     import { samplingColumns, platformRow, focusBots, pivotPlatforms } from './pivot.js';
+    import Access from './Access.svelte';
+    import {accessBots,accessValues,accessCost,accessState,family,hostKey,newsOutlet,parent,repeatableRandom} from './access.js';
+    import {onMount} from 'svelte';
     import Pivot from './Pivot.svelte';
     import { untrack } from 'svelte';
     import { originalCsv, publicationName, startingSample, original, platformCsv, statuses } from './balance.js';
@@ -11,7 +14,35 @@
     let pivotSource = $state('original');
     let extended = $state(false);
     let chosen = $state([...focusBots]);
-    const columns = $derived(samplingColumns(extended));
+    let access=$state(false);
+    let news=$state(false);
+    let unique=$state(false);
+    const key=$derived(unique?family:hostKey);
+    const columns = $derived(samplingColumns(extended || access));
+    const hasEvidence=r=>accessBots.some(b=>['Blocked','Open'].includes(accessState(checks[r.host],b)));
+    const inScope=r=>(!news || newsOutlet(r)) && (!access || hasEvidence(r));
+    const blockedReason=(r,list)=>{
+        if(news && !newsOutlet(r)) return 'Outside newsroom filter';
+        if(access && !hasEvidence(r)) return 'No named block or open rule';
+        if(r.host && list.some(p=>p.host===r.host)) return 'Host already selected';
+        if(unique && list.some(p=>key(p)===key(r))) return 'Already represented · '+parent(r);
+        return '';
+    };
+    function accessMode(enabled) {
+        access=enabled;
+        if(enabled) {
+            news=unique=extended=true;
+            chosen=[...accessBots];
+            pivotSource='current';
+        }
+    }
+    onMount(()=>{
+        if(location.hash==='#crawler-sample') {
+            accessMode(true);
+            excluded=rows.filter(r=>r.name==='Associated Press');
+            draw(true);
+        }
+    });
     let total = $state(original.length);
     const criterion = (kind, company='OpenAI') => ({kind,company,value:'',bot:tokens[company]?.[0] || 'GPTBot',named:false});
     const initial = () => ['Deal','Lawsuit','Robots'].map(kind=>criterion(kind));
@@ -61,11 +92,13 @@
     const companies = $derived([...new Set(rows.flatMap(r=>Object.keys(r.companies || {})))].sort());
     const sites = $derived(rows.filter(r=>r.site));
     const base = $derived(source==='sites' ? sites : source==='filtered' ? results : rows);
-    const eligible = r => !excluded.includes(r) && qualifies(r,checks[r.host],rules,direct);
+    const eligible = r => !excluded.includes(r) && inScope(r) && qualifies(r,checks[r.host],rules,direct);
     const pool = $derived(base.filter(r=>checks[r.host]?.rules && eligible(r)));
     const conflicts = $derived(pins.filter(r=>!pool.includes(r)));
     const matching = $derived(selected.filter(eligible));
-    const capacity = $derived(new Set([...pool,...pins].map(r=>r.host || r)).size);
+    const capacity = $derived(pins.length+new Set(pool.filter(r=>!pins.some(p=>key(p)===key(r))).map(key)).size);
+    const duplicates=$derived(unique ? selected.filter((r,i)=>selected.findIndex(p=>key(p)===key(r))!==i) : []);
+    const outside=$derived(selected.filter(r=>!inScope(r)));
     const invalid = $derived(!Number.isInteger(total) || total<1 || total<pins.length);
     function swap(previous,next,lock=true) {
         selected=selected.map(r=>r===previous ? next : r);
@@ -73,9 +106,12 @@
         edits=[];
         notice='';
     }
-    function draw() {
-        const values = row => platformRow(row,columns,pivotSource,checks,direct,chosen).cells.map(c=>c[0]);
-        const next = balancePlatforms(pool,pins,total,values);
+    function draw(repeatable=false) {
+        const values = row => {
+            const cells=platformRow(row,columns,pivotSource,checks,direct,chosen).cells.map(c=>c[0]);
+            return access?accessValues(checks[row.host],cells):cells;
+        };
+        const next = balancePlatforms(pool,pins,total,values,key,access?accessCost:null,repeatable===true?repeatableRandom():Math.random);
         // Preserve the positions of pinned rows wherever the new size allows.
         const free = next.slice(pins.length);
         const retained = selected.slice(0,next.length).filter(r=>pins.includes(r));
@@ -89,7 +125,7 @@
         pins=pins.includes(r) ? pins.filter(p=>p!==r) : [...pins,r];
     }
     function choose(r) {
-        if(excluded.includes(r) || selected.includes(r) || (r.host && selected.some(p=>p.host===r.host))) return;
+        if(excluded.includes(r) || selected.includes(r) || blockedReason(r,selected)) return;
         edits=[...edits,{row:r,previousSize:total}];
         selected=[...selected,r];
         pins=[...pins,r];
@@ -116,12 +152,13 @@
             if(excluded.includes(r)) skipped++;
             else if (selected.includes(r)) {
                 if (!pins.includes(r)) pin(r);
-            } else if (!r.host || selected.some(p=>p.host===r.host)) skipped++;
+            } else if (!r.host || blockedReason(r,selected)) skipped++;
             else choose(r);
         }
-        notice=skipped ? skipped+' skipped due to exclusions, missing hosts or duplicate hosts.' : '';
+        notice=skipped ? skipped+' skipped due to exclusions, filters or duplicate groups.' : '';
     }
     function loadOriginal() {
+        access=news=unique=false;
         pivotSource='original';
         extended=false;
         chosen=[...focusBots];
@@ -169,9 +206,11 @@
         <button disabled={!selected.length} onclick={()=>matrix.exportGrid()}>Export table ↓</button>
         {#if saved.length}<button onclick={importSaved}>Pin table selections ({saved.length})</button>{/if}
     </div>
+    {#if duplicates.length}<p class="warning">Shared parent · {[...new Set(duplicates.map(parent))].join(', ')}. Balance sample keeps pins and limits new picks to one per group.</p>{/if}
+    {#if outside.length}<p class="warning">Outside the current screen · {outside.map(publicationName).join(', ')}. Balance sample updates unpinned rows.</p>{/if}
     {#if conflicts.length}<p class="warning">Kept outside the current pool · {conflicts.map(publicationName).join(', ')}</p>{/if}
     {#if invalid && (selected.length || total!==0)}<p class="warning">Choose a whole number of at least {Math.max(1,pins.length)} to include your pins.</p>
-    {:else if total>capacity}<p class="warning">Only {capacity} distinct hosts are available. The draw will use all of them.</p>{/if}
+    {:else if total>capacity}<p class="warning">Only {capacity} distinct choices are available. The draw will use all of them.</p>{/if}
 
     {#if settings}
     <div class="settings">
@@ -187,20 +226,27 @@
             <option value="all">All mapped sites</option>
             <option value="filtered">Table matches below</option>
         </select></label>
-        <label>Data<select bind:value={pivotSource}>
+        <label>Data<select disabled={access} bind:value={pivotSource}>
             <option value="original">Original sample + additions</option>
             <option value="current">Current snapshot</option>
         </select></label>
-        <label>Platforms<select bind:value={extended}>
+        <label>Platforms<select disabled={access} bind:value={extended}>
             <option value={false}>Original six</option>
             <option value={true}>All ten</option>
         </select></label>
         <button onclick={loadOriginal}>Restore original {original.length}</button>
         </div>
+        <div class="controls">
+            <label class="check"><input type="checkbox" checked={access} onchange={e=>accessMode(e.currentTarget.checked)}/>Compare blocked vs open across all platforms</label>
+            <label class="check"><input type="checkbox" bind:checked={news}/>News outlets only</label>
+            <label class="check"><input type="checkbox" bind:checked={unique}/>One per known parent</label>
+        </div>
+        <p class="hint">Use Balance sample to redraw. The newsroom screen uses Palewire categories and a selection of tracker outlets. Parent groups use recorded ownership, directory labels and selected corrections. Unmapped parents count separately by host. Pins are kept.</p>
+        {#if access}<p>Targets an even split of named blocks and open rules for each crawler. One or two deals and lawsuits per company are secondary goals where available. Duplicate products count once.</p>{/if}
         <label class="check"><input type="checkbox" bind:checked={showSupply}/>Show available hosts in the table</label>
         <label class="check"><input type="checkbox" bind:checked={direct}/>Named parties only</label>
-        <p>{capacity.toLocaleString()} hosts available including pins · {matching.length} of {selected.length} match company filters</p>
-    <p class="hint">Balance sample keeps pins and fills remaining places from distinct hosts with readable rules. It aims for an even split between Yes and No match in each visible company’s Robots, Deal and Lawsuit columns. Rare relationships, filters and pins can limit the split. Unknowns count toward neither side.</p>
+        <p>{capacity.toLocaleString()} choices available including pins · {matching.length} of {selected.length} match filters</p>
+    {#if !access}<p class="hint">Balance sample keeps pins and fills remaining places from distinct hosts with readable rules. It aims for an even split between Yes and No match in each visible company’s Robots, Deal and Lawsuit columns. Rare relationships, filters and pins can limit the split. Unknowns count toward neither side.</p>{/if}
 
         <p class="hint">For the original 2026 data, a blank crawler list counts as no match. The Los Angeles Times entry preserves ClaudeBot under OpenAI as supplied.</p>
         {:else if panel==='Company filters'}
@@ -246,6 +292,7 @@
         </div>
         <p class="hint">These conditions only narrow the pool. The draw balances all visible companies. No means no matching tracker record. A general robots.txt rule applies when a token has no named rule.</p>
         {:else if panel==='Crawlers'}
+            {#if access}<p>The access comparison uses all {accessBots.length} crawler tokens. Turn comparison off in Sample settings to customize them.</p>{:else}
             <p>Robots is checked for at least one sitewide block. Partial restrictions alone show an empty outline. {direct?'Only named parties count.':'Named and affected publications count.'} Copilot uses Microsoft and Gemini uses Google.</p>
             {#each pivotPlatforms.filter(p=>!['Perplexity','Grok'].includes(p[0])) as platform}
                 <div class="controls">
@@ -256,6 +303,7 @@
                 </div>
             {/each}
             <button onclick={()=>{chosen=[...focusBots]}}>Restore supplied crawlers</button>
+            {/if}
         {:else if panel==='Publications'}
         <button onclick={()=>addPublication()}>+ Add publication</button>
         {#if selected.length}
@@ -333,7 +381,8 @@
     </div>
     {/if}
     {#if notice}<p aria-live="polite">{notice}</p>{/if}
-    <Pivot rows={allowed} {exclude} {remove} {choose} {searchPlatform} bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
+    {#if access}<Access {direct} {selected} {checks} {exportText}/>{/if}
+    <Pivot {access} {key} {blockedReason} rows={allowed} {exclude} {remove} {choose} {searchPlatform} bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
 </section>
 <style>
     section{color:#222;font:inherit}

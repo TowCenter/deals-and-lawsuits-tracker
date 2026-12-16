@@ -277,3 +277,32 @@ test('removals only recommend real proportional improvements and protect pins',(
     assert.equal(suggestRemovals([[1],[0]],[],values).swaps.length,0);
     assert.deepEqual(replacementTotals([3,4,5],{cells:[[1],[0],[null]]},null),[2,4,5]);
 });
+
+import {family,newsOutlet,accessBots,accessValues,accessCost,accessState,accessCsv,repeatableRandom} from '../demo-app/src/routes/robots/access.js';
+
+test('newsroom screening and ownership keep NYT products separate from independent draws',()=>{
+    const [nyt,cooking,sports,company]=['The New York Times','Cooking','The Athletic','The New York Times Company'].map(name=>data.rows.find(r=>r.name===name));
+    assert.deepEqual([nyt,cooking,sports,company].map(newsOutlet),[true,false,false,false]);
+    assert.equal(new Set([nyt,cooking,sports,company].map(family)).size,1);
+    const other=data.rows.find(r=>r.name==='CNN');
+    assert.deepEqual(balancePlatforms([nyt,sports,cooking,other],[nyt],3,()=>[1],family),[nyt,other]);
+    assert.equal(suggestSwaps([nyt,other],[nyt],[sports],r=>[r===sports?0:1],family).swaps.length,0);
+});
+
+test('access sample uses named rules for every platform and keeps parent groups distinct',()=>{
+    const candidates=data.rows.filter(r=>r.name!=='Associated Press' && newsOutlet(r) && data.checks[r.host]?.rules &&
+        accessBots.some(b=>['Blocked','Open'].includes(accessState(data.checks[r.host],b))));
+    const values=r=>accessValues(data.checks[r.host],platformRow(r,samplingColumns(true),'current',data.checks,false,accessBots).cells.map(c=>c[0]));
+    const sample=balancePlatforms(candidates,[],20,values,family,accessCost,repeatableRandom());
+    assert.equal(sample.length,20);
+    assert.equal(new Set(sample.map(family)).size,20);
+    assert.equal(new Set(sample.map(r=>r.host)).size,20);
+    assert.equal(accessState({rules:{'*':'Open'}},'ClaudeBot'),'Unnamed');
+    assert.equal(accessState({rules:{ClaudeBot:'Partial'}},'ClaudeBot'),'Partial');
+    assert.equal(accessState(null,'ClaudeBot'),'Unknown');
+    assert.equal(accessCsv(sample,data.checks).split('\r\n').length,401);
+    for(const bot of accessBots) for(const side of ['Blocked','Open']){
+        if(candidates.some(r=>accessState(data.checks[r.host],bot)===side))
+            assert.ok(sample.some(r=>accessState(data.checks[r.host],bot)===side),bot+' '+side);
+    }
+});

@@ -9,4 +9,5 @@ curl -fsSL https://raw.githubusercontent.com/ai-robots-txt/ai.robots.txt/main/ro
 python3 scripts/robots/fetch.py "$cache"
 python3 scripts/robots/compile.py "$cache"
 node scripts/robots/build.mjs "$cache"
+python3 scripts/robots/profiles.py "$cache"
 node --test tests/robots.test.js
