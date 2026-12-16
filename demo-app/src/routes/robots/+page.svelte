@@ -3,9 +3,21 @@
     import Sampler from './Sampler.svelte';
     import data from './data.json';
     import { focusBots } from './pivot.js';
-    import { policy, role, matches, sampleCsv } from './sample.js';
+    import { tick } from 'svelte';
+    import { label, partners } from './company.js';
+    import { policy, matches, sampleCsv } from './sample.js';
 
     const {rows, bots, checks} = data;
+    const companies = [...new Set([...rows.flatMap(r=>Object.keys(r.companies || {})), 'DeepSeek', 'xAI'])].sort();
+    let directory;
+    async function searchPlatform(kind, company) {
+        reset();
+        query[kind.toLowerCase()] = 'Yes:' + company;
+        directory.open = true;
+        await tick();
+        directory.querySelector('select[name="'+kind+'"]').focus({preventScroll:true});
+        directory.scrollIntoView({block:'start'});
+    }
     const popular = ['GPTBot','ClaudeBot','Google-Extended','CCBot','OAI-SearchBot','ChatGPT-User',
         'Claude-SearchBot','Claude-User','PerplexityBot','Applebot-Extended','Meta-ExternalAgent','Bytespider','Amazonbot'];
     const ordered = [...new Set([...popular.filter(b => bots.includes(b)), ...focusBots, ...bots])];
@@ -52,18 +64,32 @@
         <h1 class="main-title">AI Crawlers, Deals and Lawsuits</h1>
     </header>
 
-    <Sampler {rows} {checks} {ordered} {results} {saved} {download} {exportText}/>
-    <details class="directory"><summary>Explore all {rows.length.toLocaleString()} publications</summary>
+    <Sampler {searchPlatform} {rows} {checks} {ordered} {results} {saved} {download} {exportText}/>
+    <details class="directory" bind:this={directory}><summary>Explore all {rows.length.toLocaleString()} publications</summary>
     <section aria-label="Sample filters"  oninput={()=>page=0} onchange={()=>page=0}>
         <div class="line">
             <label class="search">Publisher or domain<input type="search" placeholder="Search names and hosts" bind:value={query.search}/></label>
             <label>Source<select bind:value={query.source}><option value="">All sources</option>
                 {#each ['Tracker','Both','Palewire only'] as s}<option>{s}</option>{/each}
             </select></label>
-            {#each ['deal','lawsuit'] as key}
-                <label>{key==='deal'?'Deal':'Lawsuit'}<select bind:value={query[key]}>
-                    <option value="">Either</option><option>Yes</option><option>No</option>
-                </select></label>
+            {#each ['Deal','Lawsuit'] as kind}
+                <label>{kind==='Deal'?'Deal with':'Lawsuit involving'}
+                    <select class="platform" name={kind} bind:value={query[kind.toLowerCase()]}>
+                        <option value="">Any status</option>
+                        <option value="Yes">Any platform</option>
+                        <option value="No">None recorded</option>
+                        <optgroup label={kind+' recorded'}>
+                            {#each companies as company}
+                                <option value={'Yes:'+company}>{label(company)}</option>
+                            {/each}
+                        </optgroup>
+                        <optgroup label={'No recorded '+kind.toLowerCase()}>
+                            {#each companies as company}
+                                <option value={'No:'+company}>No · {label(company)}</option>
+                            {/each}
+                        </optgroup>
+                    </select>
+                </label>
             {/each}
             <label class="inline"><input type="checkbox" bind:checked={query.direct}/>Count named parties only</label>
         </div>
@@ -93,12 +119,12 @@
         <button disabled={!saved.length} onclick={()=>download(saved)}>Export selected ↓</button>
         {#if saved.length}<button onclick={()=>{saved=[];onlySaved=false}}>Clear selection</button>{/if}
     </div>
-    <p class="note">Each added condition must match. Both CSV exports include all crawler columns. Selections persist across filters until you leave the page.</p>
+    <p class="note">Results use the current tracker and must match every filter. * marks an affected publication. No means no matching record was found.</p>
     {#if results.length}
         {#key current}
         <div class="scroll">
             <table>
-                <thead><tr><th>Publisher</th><th>Deal</th><th>Lawsuit</th><th>Source</th>
+                <thead><tr><th>Publisher</th><th>Deals with</th><th>Lawsuits involving</th><th>Source</th>
                     {#each columns as bot}<th>{bot}</th>{/each}
                 </tr></thead>
                 <tbody>
@@ -110,7 +136,13 @@
                                 {:else}<small>No domain</small>{/if}
                             </th>
                             {#each ['Deal','Lawsuit'] as type}
-                                <td class:linked={role(r,type)}>{role(r,type)||'—'}</td>
+                                <td class="companies">
+                                    {#each partners(r,type,query.direct) as company}
+                                        <div class:linked={query[type.toLowerCase()]==='Yes:'+company}>
+                                            {label(company)}{r.companies[company][type]==='Affected'?'*':''}
+                                        </div>
+                                    {:else}—{/each}
+                                </td>
                             {/each}
                             <td>{r.site ? (r.names.length?'Both':'Palewire only') : 'Tracker'}
                                 <small>{check?.issue ? check.issue+' '+(check.code||'') : r.match || 'Unmapped'}</small>
@@ -183,7 +215,9 @@
     thead th {background:var(--navy);color:white;position:sticky;top:0;z-index:2}
     thead th:first-child {z-index:3}
     th a,th small {font-size:12px;font-weight:400;margin-left:23px}
-    .linked {font-weight:bold;color:#254f74}
+    .platform {width:190px}
+    .companies {font-size:13px;line-height:1.6}
+    .linked {font-weight:bold;color:#254f74;background:#e6f2fa;padding:0 4px}
     small {display:block;margin-top:4px;font-size:12px}
     td span {display:inline-block;padding:3px 7px;border-radius:3px;background:#e7ebef;color:#4b5b69;font-weight:bold}
     [data-status=Blocked] {color:#912b22;background:#fbe5de}

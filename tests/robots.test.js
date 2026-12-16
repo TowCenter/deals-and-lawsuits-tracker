@@ -193,3 +193,16 @@ test('preview agrees with totals after one replacement without changing the orig
         assert.deepEqual(replacementTotals(totals,next,next),totals);
     }
 });
+
+test('directory filters use the requested company and party scope independently for each relationship',()=>{
+    const cnn=data.rows.find(r=>r.name==='CNN');
+    const cbc=data.rows.find(r=>r.name==='CBC.ca');
+    const search=(row,deal,lawsuit,direct=false)=>matches(row,data.checks[row.host],{deal,lawsuit,direct,filters:[]});
+    assert.ok(search(cnn,'Yes:Google','Yes:Perplexity'));
+    assert.ok(!search(cnn,'Yes:Perplexity','Yes:Google'));
+    assert.ok(search(cnn,'No:Perplexity','Yes:Perplexity'));
+    assert.ok(!search(cnn,'No:Google','Yes:Perplexity'));
+    assert.ok(search(cbc,'No','Yes:OpenAI'));
+    assert.ok(!search(cbc,'No','Yes:OpenAI',true));
+    assert.ok(search(cbc,'','No:OpenAI',true));
+});

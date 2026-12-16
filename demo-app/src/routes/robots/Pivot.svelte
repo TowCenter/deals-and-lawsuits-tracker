@@ -1,7 +1,7 @@
 <script>
     import {measures,platformRow,pivotPlatforms,combinedCsv,differences,replacementTotals} from './pivot.js';
     import {publicationName} from './balance.js';
-    let {selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
+    let {searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
     export function exportGrid() {
         exportText(combinedCsv(entries,columns),'platform-comparison');
     }
@@ -82,7 +82,16 @@
                     {#each columns as c}<th scope="colgroup" colspan="3" class="end">{c[0]}</th>{/each}
                 </tr>
                 <tr>{#each columns as c}
-                    {#each measures as [name],j}<th scope="col" class:end={j===2}>{name}</th>{/each}
+                    {#each measures as [name],j}
+                        <th scope="col" class:end={j===2}>
+                            {#if j===0}{name}
+                            {:else}
+                                <button class="lookup" title={'Search current tracker for '+c[1]+' '+name.toLowerCase()+'s'}
+                                    aria-label={'Find '+c[0]+' '+name.toLowerCase()+'s'}
+                                    onclick={()=>searchPlatform(name,c[1])}>{name}</button>
+                            {/if}
+                        </th>
+                    {/each}
                 {/each}</tr>
             </thead>
             <tbody>
@@ -137,7 +146,7 @@
     </div>
     <div class="foot">
         <span>{balancedCount} of {totals.length} columns within one of an even split</span>
-        <span>Click a cell for details</span>
+        <span>Select a Deal or Lawsuit heading to search all publications.</span>
     </div>
 
 </div>
@@ -211,6 +220,8 @@
     thead th{padding:5px 4px;font:600 16px "Lyon Text Web",Georgia,serif}
     thead .name{background:#fff}
     thead tr+tr th{background:#f7f7f7;color:#444;font:500 11px "Graphik Web",Helvetica,sans-serif;padding:4px 3px}
+    button.lookup{font:inherit;padding:0;border:0;color:#254c6f;text-decoration:underline;text-underline-offset:2px;background:none}
+    button.lookup:hover{color:#111}
     .end{border-right:1px solid #ddd}
     .publication{display:flex;align-items:center;gap:2px;height:var(--row)}
     .title{font-size:13px;font-weight:500;color:#222;margin-right:auto;overflow:hidden;text-overflow:ellipsis}

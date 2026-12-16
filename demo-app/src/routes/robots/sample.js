@@ -18,8 +18,10 @@ export function matches(row, check, {search, source, deal, lawsuit, direct, filt
     if (source === 'Both' && !(row.names.length && row.site)) return false;
     if (source === 'Palewire only' && row.names.length) return false;
     for (const [kind, choice] of [['Deal', deal], ['Lawsuit', lawsuit]]) {
-        const linked = role(row, kind);
-        if (choice && (choice === 'Yes') !== (direct ? linked === 'Named' : !!linked)) return false;
+        if (!choice) continue;
+        const [answer, company] = choice.split(':');
+        const linked = company ? row.companies?.[company]?.[kind] : role(row, kind);
+        if ((answer === 'Yes') !== (direct ? linked === 'Named' : !!linked)) return false;
     }
     return filters.every(({bot, status, named}) => {
         const [value, basis] = policy(check, bot);

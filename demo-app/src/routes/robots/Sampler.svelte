@@ -7,7 +7,7 @@
     import { tokens, label, ownerOf, partners, relationshipGroup, qualifies, companyCsv, link } from './company.js';
     import { policy } from './sample.js';
 
-    let {rows, checks, ordered, results, saved, download, exportText} = $props();
+    let {searchPlatform, rows, checks, ordered, results, saved, download, exportText} = $props();
     let pivotSource = $state('original');
     let extended = $state(false);
     let chosen = $state([...focusBots]);
@@ -275,7 +275,7 @@
     {/if}
     {#if notice}<p aria-live="polite">{notice}</p>{/if}
     {#if selected.length}
-        <Pivot bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
+        <Pivot {searchPlatform} bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
     {/if}
 </section>
 <style>
