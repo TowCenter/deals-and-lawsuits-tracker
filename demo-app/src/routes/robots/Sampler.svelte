@@ -4,7 +4,7 @@
     import Pivot from './Pivot.svelte';
     import { untrack } from 'svelte';
     import { originalCsv, publicationName, startingSample, original, platformCsv, statuses } from './balance.js';
-    import { tokens, label, ownerOf, partners, relationshipGroup, qualifies, companyCsv, link } from './company.js';
+    import { tokens, label, ownerOf, partners, qualifies, companyCsv, link } from './company.js';
     import { policy } from './sample.js';
 
     let {searchPlatform, rows, checks, ordered, results, saved, download, exportText} = $props();
@@ -34,8 +34,10 @@
     let panel = $state('Sample');
     let showSupply = $state(false);
     const filterCount = $derived(rules.filter(r=>r.value || r.named).length);
-    let search = $state('');
-
+    let additions = $state.raw([]);
+    export function addPublication(row) {
+        matrix.addPublication(row);
+    }
     let notice = $state('');
     const companies = $derived([...new Set(rows.flatMap(r=>Object.keys(r.companies || {})))].sort());
     const sites = $derived(rows.filter(r=>r.site));
@@ -44,22 +46,13 @@
     const pool = $derived(base.filter(r=>checks[r.host]?.rules && eligible(r)));
     const conflicts = $derived(pins.filter(r=>!pool.includes(r)));
     const matching = $derived(selected.filter(eligible));
-    const capacity = $derived(new Set([...pool,...pins].map(r=>r.host)).size);
-    const group = r => relationshipGroup(r,company,suitCompany,direct);
-    const status = r => policy(checks[r.host],bot)[0];
-
-    const used = $derived(new Set(selected.map(r=>r.host)));
-    const candidates = $derived(pool.filter(r=>!used.has(r.host)));
-    const options = $derived(candidates.filter(r=>[r.name,r.host,r.site?.name].join(' ').toLowerCase().includes(search.trim().toLowerCase())));
+    const capacity = $derived(new Set([...pool,...pins].map(r=>r.host || r)).size);
     const invalid = $derived(!Number.isInteger(total) || total<1 || total<pins.length);
     function swap(previous,next) {
         selected=selected.map(r=>r===previous ? next : r);
         pins=[...pins.filter(r=>r!==previous),next];
-        search='';
+        additions=[];
         notice='';
-    }
-    function closePicker() {
-        search='';
     }
     function draw() {
         const values = row => platformRow(row,columns,pivotSource,checks,direct,chosen).cells.map(c=>c[0]);
@@ -70,20 +63,29 @@
         const fill = [...pins.filter(r=>!retained.includes(r)),...free];
         let index=0;
         selected=next.map((_,i)=>retained.includes(selected[i]) ? selected[i] : fill[index++]);
-        closePicker();
+        additions=[];
         notice=selected.length<total ? 'Pool exhausted. Broaden the source or reduce the target.' : '';
     }
     function pin(r) {
         pins=pins.includes(r) ? pins.filter(p=>p!==r) : [...pins,r];
     }
     function choose(r) {
+        if(selected.includes(r) || (r.host && selected.some(p=>p.host===r.host))) return;
+        additions=[...additions,{row:r,previousSize:total}];
         selected=[...selected,r];
         pins=[...pins,r];
-        closePicker();
-        notice=selected.length>total ? 'Above target. Redraw to keep pinned choices and refill the remaining places.' : '';
+        total=Math.max(total || 0,selected.length);
+        notice='';
+    }
+    function undoAddition() {
+        const {row,previousSize}=additions.at(-1);
+        if(total===selected.length) total=previousSize;
+        selected=selected.filter(r=>r!==row);
+        pins=pins.filter(r=>r!==row);
+        additions=additions.slice(0,-1);
     }
     function importSaved() {
-        closePicker();
+        additions=[];
         let skipped=0;
         for (const r of saved) {
             if (selected.includes(r)) {
@@ -103,10 +105,11 @@
         source="sites";
         pins=[];
         total=original.length;
-        closePicker();
+        additions=[];
         notice='Original publication list and 2026 values restored. Pin any you want to keep before redrawing.';
     }
     function remove(r) {
+        additions=[];
         selected=selected.filter(p=>p!==r);
         pins=pins.filter(p=>p!==r);
 
@@ -118,6 +121,8 @@
     <div class="controls toolbar">
         <label>Sample size<input type="number" min="1" step="1" bind:value={total}/></label>
         <button class="primary" disabled={invalid || !capacity} onclick={draw}>Balance sample</button>
+        <button onclick={()=>addPublication()}>+ Add publication</button>
+        {#if additions.length}<button class="text" title={'Remove '+publicationName(additions.at(-1).row)} onclick={undoAddition}>Undo add</button>{/if}
         <span class="stats" aria-live="polite">{selected.length} selected · {pins.length} pinned</span>
         <button class="text" aria-expanded={settings} onclick={()=>settings=!settings}>{settings?'Close settings':'Settings'}{filterCount?' ('+filterCount+')':''}</button>
         <button disabled={!selected.length} onclick={()=>matrix.exportGrid()}>Export table ↓</button>
@@ -205,28 +210,15 @@
                 <div class="controls">
                     <b>{platform[1]}</b>
                     {#each platform[2] as token}
-                        <label class="check"><input type="checkbox" bind:group={chosen} value={token} onchange={()=>detail=''}/>{token}</label>
+                        <label class="check"><input type="checkbox" bind:group={chosen} value={token}/>{token}</label>
                     {/each}
                 </div>
             {/each}
-            <button onclick={()=>{chosen=[...focusBots];detail=''}}>Restore supplied crawlers</button>
+            <button onclick={()=>{chosen=[...focusBots]}}>Restore supplied crawlers</button>
         {:else if panel==='Publications'}
-            <input class="find" type="search" aria-label="Find a publication" placeholder="Search publications or hosts" bind:value={search}/>
-            {#if search.trim()}
-                <div class="options">
-                    {#each options.slice(0,30) as r}
-                        <button onclick={()=>choose(r)}>{r.name} · {r.host}<small>{group(r)} · {status(r)} · Add and pin</small></button>
-                    {:else}
-                        <p>No match. Try another name or pool.</p>
-                    {/each}
-                </div>
-                {#if options.length>30}<small>Showing 30 of {options.length}. Type to narrow the list.</small>{/if}
-                <button onclick={closePicker}>Cancel</button>
-            {:else}
-                <p>Pin a publication before drawing or use Replace in the platform table. Pinned choices survive redraws and pool changes.</p>
-            {/if}
+        <button onclick={()=>addPublication()}>+ Add publication</button>
         {#if selected.length}
-        <button onclick={()=>{selected=[];pins=[];notice='';closePicker()}}>Clear sample</button>
+        <button onclick={()=>{selected=[];pins=[];notice='';additions=[]}}>Clear sample</button>
         <p>Each row lists all companies in the current tracker for this publication. Affected publications are marked with *. Changing conditions highlights matches in the existing sample until you redraw.</p>
         <div class="scroll list">
             <table>
@@ -235,7 +227,7 @@
                 <tbody>
                     {#each selected as r (r)}
                         <tr>
-                            <th>{publicationName(r)}<small><a href={'https://'+r.host+'/robots.txt'} target="_blank" rel="noreferrer">{r.host} ↗</a></small>
+                            <th>{publicationName(r)}<small>{#if r.host}<a href={'https://'+r.host+'/robots.txt'} target="_blank" rel="noreferrer">{r.host} ↗</a>{:else}No domain{/if}</small>
                                 {#if !eligible(r)}<small class="warning">Outside conditions</small>{/if}
                             </th>
                             {#each ['Deal','Lawsuit'] as kind}
@@ -274,9 +266,7 @@
     </div>
     {/if}
     {#if notice}<p aria-live="polite">{notice}</p>{/if}
-    {#if selected.length}
-        <Pivot {searchPlatform} bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
-    {/if}
+    <Pivot {rows} {choose} {searchPlatform} bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
 </section>
 <style>
     section{color:#222;font:inherit}
@@ -300,7 +290,7 @@
     button{cursor:pointer;font-weight:600}
     button.primary,button:hover{color:white;background:#254c6f}
     button:disabled{opacity:.55;cursor:default}
-    .scroll,.options{overflow:auto;margin-top:12px;background:white}
+    .scroll{overflow:auto;margin-top:12px;background:white}
     .list{max-height:540px}
     .list a{color:#245a80;text-decoration:underline}
     .list thead small{color:#fff}
@@ -319,8 +309,5 @@
     small,.hint{display:block;font-size:13px;color:#536779;font-weight:400}
     @media(max-width:620px){.toolbar{gap:9px}.stats{margin-top:0}select{width:175px}}
     .warning{color:#932c24}
-    .find,.options button{width:100%;text-align:left;margin-top:10px}
-    .options{max-height:220px;margin-bottom:10px}
-    .options button:hover small{color:white}
 
 </style>

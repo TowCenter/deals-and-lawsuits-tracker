@@ -206,3 +206,14 @@ test('directory filters use the requested company and party scope independently 
     assert.ok(!search(cbc,'No','Yes:OpenAI',true));
     assert.ok(search(cbc,'','No:OpenAI',true));
 });
+
+test('adding a publication previews only its checks, preserving previous rows and unknowns',()=>{
+    const columns=pivotPlatforms.slice(0,6);
+    const values=r=>platformRow(r,columns,'original',data.checks,false);
+    const entries=startingSample(data.rows).map(values);
+    const counts=list=>list[0].cells.map((_,i)=>list.filter(e=>e.cells[i][0]===1).length);
+    for (const r of [pool[0],data.rows.find(row=>!row.host)]){
+        const next=values(r);
+        assert.deepEqual(replacementTotals(counts(entries),null,next),counts([...entries,next]));
+    }
+});

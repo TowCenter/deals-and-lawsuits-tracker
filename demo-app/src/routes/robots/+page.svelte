@@ -10,6 +10,7 @@
     const {rows, bots, checks} = data;
     const companies = [...new Set([...rows.flatMap(r=>Object.keys(r.companies || {})), 'DeepSeek', 'xAI'])].sort();
     let directory;
+    let sampler;
     async function searchPlatform(kind, company) {
         reset();
         query[kind.toLowerCase()] = 'Yes:' + company;
@@ -60,11 +61,10 @@
 <svelte:head><title>AI Crawlers, Deals and Lawsuits</title></svelte:head>
 <main>
     <header>
-        <a href={base+'/'}>← AI Deals and Disputes Tracker</a>
         <h1 class="main-title">AI Crawlers, Deals and Lawsuits</h1>
     </header>
 
-    <Sampler {searchPlatform} {rows} {checks} {ordered} {results} {saved} {download} {exportText}/>
+    <Sampler bind:this={sampler} {searchPlatform} {rows} {checks} {ordered} {results} {saved} {download} {exportText}/>
     <details class="directory" bind:this={directory}><summary>Explore all {rows.length.toLocaleString()} publications</summary>
     <section aria-label="Sample filters"  oninput={()=>page=0} onchange={()=>page=0}>
         <div class="line">
@@ -132,6 +132,7 @@
                         {@const check = checks[r.host]}
                         <tr>
                             <th scope="row"><label class="publisher"><input type="checkbox" checked={saved.includes(r)} onchange={e=>saved=e.currentTarget.checked ? [...saved,r] : saved.filter(item=>item!==r)}/>{r.name}</label>
+                                <button class="add" onclick={()=>sampler.addPublication(r)}>+ Add</button>
                                 {#if r.host}<a href={'https://'+r.host+'/robots.txt'} target="_blank" rel="noreferrer">{r.host} ↗</a>
                                 {:else}<small>No domain</small>{/if}
                             </th>
@@ -180,9 +181,8 @@
 <style>
     main {max-width:1130px;margin:auto;padding:0 clamp(15px,4vw,56px) 60px;color:#222;font:14px/1.45 "Graphik Web",Helvetica,Arial,sans-serif;--border:#ddd;--navy:#254c6f}
     header {padding:14px 0 12px}
-    header a {font-size:13px}
     header h1.main-title {width:auto;margin:7px 0 0;color:var(--navy);font-size:clamp(30px,4.8vh,42px)}
-    @media(min-width:850px) and (max-height:940px){header{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse;padding:10px 0}header h1.main-title{margin:0;font-size:clamp(30px,4.2vh,38px)}}
+    @media(min-width:850px) and (max-height:940px){header{padding:10px 0}header h1.main-title{margin:0;font-size:clamp(30px,4.2vh,38px)}}
     .line {display:flex;flex-wrap:wrap;align-items:center;gap:12px}
     a,summary {color:var(--navy);text-underline-offset:3px}
     details {border-top:1px solid var(--border)}
@@ -214,6 +214,7 @@
     th:first-child {position:sticky;left:0;z-index:1;min-width:clamp(140px,22vw,275px);max-width:clamp(140px,22vw,275px);white-space:normal;overflow-wrap:anywhere;border-right:1px solid var(--border)}
     thead th {background:var(--navy);color:white;position:sticky;top:0;z-index:2}
     thead th:first-child {z-index:3}
+    button.add{font-size:12px;min-height:0;padding:3px 5px;border:0;color:var(--navy);background:transparent;margin-left:17px}
     th a,th small {font-size:12px;font-weight:400;margin-left:23px}
     .platform {width:190px}
     .companies {font-size:13px;line-height:1.6}

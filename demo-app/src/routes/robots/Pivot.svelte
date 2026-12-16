@@ -1,17 +1,26 @@
 <script>
+    import {tick} from 'svelte';
     import {measures,platformRow,pivotPlatforms,combinedCsv,differences,replacementTotals} from './pivot.js';
     import {publicationName} from './balance.js';
-    let {searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
+    let {rows,choose,searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
     export function exportGrid() {
         exportText(combinedCsv(entries,columns),'platform-comparison');
     }
-    let detail=$state('');
+    let adding=$state(false);
+    let searchField=$state();
+    let tip=$state(null);
+    function showTip(event,text) {
+        const rect=event.currentTarget.getBoundingClientRect();
+        const width=Math.min(300,window.innerWidth-24);
+        tip={text,width,x:Math.max(12,Math.min(rect.left+rect.width/2-width/2,window.innerWidth-width-12)),
+            y:rect.top>160?rect.top-6:rect.bottom+6,above:rect.top>160};
+    }
     let search=$state('');
     let target=$state.raw(null);
     let hovered=$state.raw(null);
     let focused=$state.raw(null);
     const preview=$derived(hovered ?? focused);
-    const proposed=$derived(target && preview ? replacementTotals(totals,valuesFor(target),valuesFor(preview)) : totals);
+    const proposed=$derived(preview ? replacementTotals(totals,target?valuesFor(target):null,valuesFor(preview)) : totals);
     function clearPreview() {
         hovered=null;
         focused=null;
@@ -20,7 +29,7 @@
     const columns=$derived(pivotPlatforms.slice(0,extended?10:6));
     const valuesFor=row=>platformRow(row,columns,source,checks,direct,chosen);
     const entries=$derived(selected.map(valuesFor));
-    const totals=$derived(entries[0]?.cells.map((_,i)=>entries.filter(e=>e.cells[i][0]===1).length) || []);
+    const totals=$derived(entries[0]?.cells.map((_,i)=>entries.filter(e=>e.cells[i][0]===1).length) || Array(columns.length*3).fill(0));
     const mixed=$derived(source==='original' && entries.some(e=>e.origin==='current'));
     const noMatches=$derived(totals.map((_,i)=>entries.filter(e=>e.cells[i][0]===0).length));
     const unavailable=$derived(totals.map((n,i)=>entries.length-n-noMatches[i]));
@@ -47,23 +56,42 @@
             return {row,origin:next.origin,changes:differences(before,next,columns)};
         }).sort((a,b)=>a.changes.length-b.changes.length);
     });
-    const options=$derived(ranked.filter(({row})=>[publicationName(row),row.host,row.site?.name]
-        .join(' ').toLowerCase().includes(search.trim().toLowerCase())));
-    export function replace(row) {
+    const options=$derived.by(()=>{
+        const term=search.trim().toLowerCase();
+        const found=row=>[publicationName(row),row.name,row.host,row.site?.name,...row.names].join(' ').toLowerCase().includes(term);
+        if(!adding) return ranked.filter(({row})=>found(row));
+        return rows.filter(found).map(row=>({row,blocked:selected.includes(row) ? 'Already selected' :
+            row.host && used.has(row.host) ? 'Host already selected' : ''}));
+    });
+    export async function addPublication(row) {
+        clearPreview();
+        target=null;
+        adding=true;
+        search=row?.host || row?.name || '';
+        await tick();
+        dialog.showModal();
+        searchField.focus();
+        searchField.select();
+    }
+    export async function replace(row) {
+        adding=false;
         clearPreview();
         target=row;
         search='';
+        await tick();
         dialog.showModal();
+        searchField.focus();
     }
     function confirmSwap(row) {
         const previous=target;
         dialog.close();
-        swap(previous,row);
-        detail=publicationName(row)+' replaced '+publicationName(previous)+' and is pinned.';
+        if(previous) swap(previous,row);
+        else choose(row);
     }
     const stateName = v=> v===null?'Unknown':v?'Yes':'No';
 </script>
 
+{#if selected.length}
 <div class="pivot">
     <div class="legend">
         {#each measures as [name],i}
@@ -72,10 +100,12 @@
         <span><i></i> No match</span><span>— Unknown</span>
         <small class="origin">{source==='current'?'Current snapshot':mixed?'Original sample + current additions':'Original sample'}</small>
     </div>
-    {#if detail}<p aria-live="polite">{detail}</p>{/if}
+    {#if tip}
+        <div class="tooltip" role="tooltip" style:left={tip.x+'px'} style:top={tip.y+'px'} style:width={tip.width+'px'} class:above={tip.above}>{tip.text}</div>
+    {/if}
     {#if showSupply}<p>Available counts include pins and eligible hosts. Each column is counted separately. Publications can overlap across columns.</p>{/if}
     {#if extended}<p>Product variants share a company. Balancing uses Perplexity Pro and Grok3 once each to avoid double weighting.</p>{/if}
-    <div class="sheet">
+    <div class="sheet" onscroll={()=>tip=null}>
         <table aria-label="Robots, deals and lawsuits by platform">
             <thead>
                 <tr><th rowspan="2" class="name">Publication</th>
@@ -118,8 +148,12 @@
                         </th>
                         {#each e.cells as [value,info],i}
                             {@const caption=[publicationName(e.row),columns[Math.floor(i/3)][0],measures[i%3][0],stateName(value)].join(' · ')}
+                            {@const description=caption+' · '+info}
                             <td class:end={i%3===2}>
-                                <button class="cell" aria-label={caption} title={info} onclick={()=>detail=caption+' · '+info}>
+                                <button class="cell" aria-label={description}
+                                    onpointerenter={event=>showTip(event,description)} onpointerleave={()=>tip=null}
+                                    onfocus={event=>showTip(event,description)} onblur={()=>tip=null}
+                                    onclick={event=>showTip(event,description)} onkeydown={event=>{if(event.key==='Escape') tip=null}}>
                                     {#if value===null}—{:else if value===1}<i data-kind={i%3} class="yes">✓</i>{:else}<i></i>{/if}
                                 </button>
                             </td>
@@ -151,33 +185,39 @@
 
 </div>
 
-<dialog bind:this={dialog} onclose={()=>{target=null;clearPreview()}} aria-label="Replace publication">
-    {#if target}
-        <div class="top"><h3>Replace {publicationName(target)}</h3><button onclick={()=>dialog.close()}>Cancel</button></div>
-        <p>Hover or focus a publication to preview totals. Click to replace and pin it.</p>
+{/if}
+<svelte:window onscroll={()=>tip=null} onresize={()=>tip=null}/>
+<dialog bind:this={dialog} onclose={()=>{target=null;adding=false;clearPreview()}} aria-label={adding?'Add publication':'Replace publication'}>
+    {#if target || adding}
+        <div class="top"><h3>{adding?'Add publication':'Replace '+publicationName(target)}</h3><button onclick={()=>dialog.close()}>Cancel</button></div>
+        <p>Hover or focus to preview totals. {adding?'Click to add and pin a publication without replacing any existing rows.':'Click to replace and pin a publication.'}</p>
         <div class="picker">
             <div class="choices">
-                <input class="search" type="search" aria-label="Search replacements" placeholder="Search publications or hosts" bind:value={search} oninput={clearPreview}/>
+                <input bind:this={searchField} class="search" type="search" aria-label={adding?'Search publications':'Search replacements'} placeholder="Search publications or hosts" bind:value={search} oninput={clearPreview}/>
                 <div class="options">
                     {#each options.slice(0,40) as option (option.row)}
-                        <button class:previewing={preview===option.row}
-                            onpointerenter={()=>hovered=option.row} onpointerleave={()=>hovered=null}
+                        <button disabled={!!option.blocked} class:previewing={preview===option.row && !option.blocked}
+                            onpointerenter={()=>hovered=option.blocked?null:option.row} onpointerleave={()=>hovered=null}
                             onfocus={()=>focused=option.row} onblur={()=>focused=null}
                             onclick={()=>confirmSwap(option.row)}>
-                            <b>{publicationName(option.row)}</b> · {option.row.host} · {option.origin}
-                            <span>{option.changes.length ? option.changes.join(' · ') : 'Exact match across all visible columns'}</span>
+                            <b>{publicationName(option.row)}</b> · {option.row.host || 'No mapped domain'}
+                            {#if adding}
+                                <span>{option.blocked || (valuesFor(option.row).origin==='original'?'Original sample':checks[option.row.host]?.rules?'Current snapshot':'Current tracker · robots unknown')}</span>
+                            {:else}
+                                <span>{option.changes.length ? option.changes.join(' · ') : 'Exact match across all visible columns'}</span>
+                            {/if}
                         </button>
                     {:else}
                         <p>No matches. Try another name or broaden the publication pool and company conditions.</p>
                     {/each}
                 </div>
-                {#if options.length>40}<p>Closest 40 of {options.length} matches. Search to narrow the list.</p>{/if}
+                {#if options.length>40}<p>Showing 40 of {options.length} matches. Search to narrow the list.</p>{/if}
             </div>
             <div class="preview">
                 <div aria-live="polite" class="preview-title" title={preview?publicationName(preview):''}>
                     {preview ? 'With '+publicationName(preview) : 'Current totals'}
                 </div>
-                <table aria-label="Replacement totals by platform">
+                <table aria-label={adding?'Addition totals by platform':'Replacement totals by platform'}>
                     <thead><tr><th>Platform</th><th>Robots</th><th>Deals</th><th>Lawsuits</th></tr></thead>
                     <tbody>
                         {#each columns as column,i}
@@ -200,6 +240,9 @@
     {/if}
 </dialog>
 <style>
+    .tooltip{position:fixed;z-index:20;box-sizing:border-box;padding:9px 12px;color:white;background:#19354d;border-radius:4px;font:13px/1.45 "Graphik Web",Helvetica,sans-serif;pointer-events:none;overflow-wrap:anywhere;box-shadow:0 3px 10px #102d451f}
+    .tooltip.above{transform:translateY(-100%)}
+    .options button:disabled{opacity:.6;cursor:default}
     .pivot{background:white;margin:0}
     .foot{display:flex;gap:12px;justify-content:space-between;color:#666;font-size:12px;margin:10px 0 16px}
     .origin{margin-left:auto;font-size:12px;color:#666}

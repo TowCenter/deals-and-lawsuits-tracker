@@ -84,5 +84,5 @@ export function samplingColumns(extended) {
 
 // A total counts checks only. Unknowns and no-match cells contribute zero.
 export function replacementTotals(totals,before,after) {
-    return totals.map((n,i)=>n-Number(before.cells[i][0]===1)+Number(after.cells[i][0]===1));
+    return totals.map((n,i)=>n-Number(before?.cells[i][0]===1)+Number(after.cells[i][0]===1));
 }
