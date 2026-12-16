@@ -26,9 +26,27 @@
         if (provider) rule.bot=tokens[provider][0];
     }
     let direct = $state(false);
-    let source = $state('sites');
+    let source = $state('all');
     let selected = $state.raw(untrack(()=>startingSample(rows)));
     let pins = $state.raw([]);
+    let excluded = $state.raw([]);
+    let exclusionSearch = $state('');
+    const allowed = $derived(rows.filter(row=>!excluded.includes(row)));
+    const exclusionMatches = $derived.by(()=>{
+        const term=exclusionSearch.trim().toLowerCase();
+        return term ? allowed.filter(row=>[publicationName(row),row.name,row.host,...row.names]
+            .some(name=>name?.toLowerCase().includes(term))).slice(0,12) : selected;
+    });
+    function exclude(row) {
+        if(pins.includes(row) || excluded.includes(row)) return;
+        excluded=[...excluded,row];
+        exclusionSearch='';
+        notice='';
+    }
+    function restore(row) {
+        excluded=excluded.filter(r=>r!==row);
+        notice='';
+    }
     let matrix = $state();
     let settings = $state(false);
     let panel = $state('Sample');
@@ -42,7 +60,7 @@
     const companies = $derived([...new Set(rows.flatMap(r=>Object.keys(r.companies || {})))].sort());
     const sites = $derived(rows.filter(r=>r.site));
     const base = $derived(source==='sites' ? sites : source==='filtered' ? results : rows);
-    const eligible = r => qualifies(r,checks[r.host],rules,direct);
+    const eligible = r => !excluded.includes(r) && qualifies(r,checks[r.host],rules,direct);
     const pool = $derived(base.filter(r=>checks[r.host]?.rules && eligible(r)));
     const conflicts = $derived(pins.filter(r=>!pool.includes(r)));
     const matching = $derived(selected.filter(eligible));
@@ -70,7 +88,7 @@
         pins=pins.includes(r) ? pins.filter(p=>p!==r) : [...pins,r];
     }
     function choose(r) {
-        if(selected.includes(r) || (r.host && selected.some(p=>p.host===r.host))) return;
+        if(excluded.includes(r) || selected.includes(r) || (r.host && selected.some(p=>p.host===r.host))) return;
         additions=[...additions,{row:r,previousSize:total}];
         selected=[...selected,r];
         pins=[...pins,r];
@@ -88,25 +106,26 @@
         additions=[];
         let skipped=0;
         for (const r of saved) {
-            if (selected.includes(r)) {
+            if(excluded.includes(r)) skipped++;
+            else if (selected.includes(r)) {
                 if (!pins.includes(r)) pin(r);
             } else if (!r.host || selected.some(p=>p.host===r.host)) skipped++;
             else choose(r);
         }
-        notice=skipped ? skipped+' skipped because the host is missing or already selected.' : '';
+        notice=skipped ? skipped+' skipped due to exclusions, missing hosts or duplicate hosts.' : '';
     }
     function loadOriginal() {
         pivotSource='original';
         extended=false;
         chosen=[...focusBots];
-        selected=startingSample(rows);
+        selected=startingSample(allowed);
         rules=initial();
         direct=false;
-        source="sites";
+        source="all";
         pins=[];
         total=original.length;
         additions=[];
-        notice='Original publication list and 2026 values restored. Pin any you want to keep before redrawing.';
+        notice=selected.length<original.length ? 'Restored the original publications except those excluded. Use Add publication to fill open places.' : 'Original publication list and 2026 values restored. Pin any you want to keep before redrawing.';
     }
     function remove(r) {
         additions=[];
@@ -125,6 +144,9 @@
         <button onclick={()=>addPublication()}>+ Add publication</button>
         {#if additions.length}<button class="text" title={'Remove '+publicationName(additions.at(-1).row)} onclick={undoAddition}>Undo add</button>{/if}
         <span class="stats" aria-live="polite">{selected.length} selected · {pins.length} pinned</span>
+        {#if excluded.length}
+            <button class="text" onclick={()=>{settings=true;panel='Exclusions'}}>{excluded.length} excluded</button>
+        {/if}
         <button class="text" aria-expanded={settings} onclick={()=>settings=!settings}>{settings?'Close settings':'Settings'}{filterCount?' ('+filterCount+')':''}</button>
         <button disabled={!selected.length} onclick={()=>matrix.exportGrid()}>Export table ↓</button>
         {#if saved.length}<button onclick={importSaved}>Pin table selections ({saved.length})</button>{/if}
@@ -137,7 +159,7 @@
     <div class="settings">
         <label class="section-picker">Settings
             <select bind:value={panel}>
-                {#each ['Sample','Company filters','Crawlers','Publications','Exports'] as name}<option>{name}</option>{/each}
+                {#each ['Sample','Company filters','Crawlers','Publications','Exclusions','Exports'] as name}<option>{name}</option>{/each}
             </select>
         </label>
         {#if panel==='Sample'}
@@ -253,6 +275,32 @@
             </table>
         </div>
         {/if}
+        {:else if panel==='Exclusions'}
+        <p>Excluded publications stay out of this sample, redraws, suggestions and manual additions until restored or the page reloads. Unpin pinned publications before excluding them.</p>
+        <div class="controls">
+            {#each excluded as row (row)}
+                <button onclick={()=>restore(row)}>Restore {publicationName(row)}</button>
+            {:else}
+                <span>No exclusions</span>
+            {/each}
+        </div>
+        <input type="search" placeholder="Search all publications" aria-label="Search publications to exclude" bind:value={exclusionSearch}/>
+        <div class="exclusions">
+            {#each exclusionMatches as row (row)}
+                <div>
+                    <span>{publicationName(row)} <small>{row.host || ''}</small></span>
+                    {#if pins.includes(row)}
+                        <button onclick={()=>pin(row)}>Unpin</button>
+                    {:else if selected.includes(row)}
+                        <button onclick={()=>matrix.replace(row,true)}>Exclude and replace</button>
+                    {:else}
+                        <button onclick={()=>exclude(row)}>Exclude</button>
+                    {/if}
+                </div>
+            {:else}
+                <p>No matches. Search by publication or domain.</p>
+            {/each}
+        </div>
         {:else if panel==='Exports'}
         <div class="controls">
             <button onclick={()=>exportText(originalCsv(),'original-sample')}>Original data CSV ↓</button>
@@ -267,7 +315,7 @@
     </div>
     {/if}
     {#if notice}<p aria-live="polite">{notice}</p>{/if}
-    <Pivot {rows} {choose} {searchPlatform} bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
+    <Pivot rows={allowed} {exclude} {remove} {choose} {searchPlatform} bind:source={pivotSource} bind:chosen bind:extended {showSupply} {selected} {checks} {direct} {exportText} {pins} {pin} {swap} {pool} bind:this={matrix}/>
 </section>
 <style>
     section{color:#222;font:inherit}
@@ -278,6 +326,9 @@
     .text:hover{background:white;color:#111}
     .settings{border-bottom:1px solid #ccc;padding:16px 0}
     .section-picker{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+    .exclusions{max-height:290px;overflow:auto;max-width:620px;margin-top:8px}
+    .exclusions div{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #ddd;padding:4px 0}
+    .exclusions button{flex-shrink:0;font-size:12px}
     .settings p{max-width:820px;font-size:13px}
     .toolbar label{display:flex;align-items:center;gap:8px}
     .toolbar{align-items:center}

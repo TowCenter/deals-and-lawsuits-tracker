@@ -3,11 +3,12 @@
     import {rankReplacements,suggestSwaps} from './platformBalance.js';
     import {samplingColumns,measures,platformRow,pivotPlatforms,combinedCsv,differences,replacementTotals} from './pivot.js';
     import {publicationName} from './balance.js';
-    let {rows,choose,searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
+    let {rows,exclude,remove,choose,searchPlatform,selected,checks,direct,exportText,pins,pin,swap,pool,source=$bindable(),chosen=$bindable(),extended=$bindable(),showSupply}=$props();
     export function exportGrid() {
         exportText(combinedCsv(entries,columns),'platform-comparison');
     }
     let adding=$state(false);
+    let excludePrevious=$state(false);
     let searchField=$state();
     let tip=$state(null);
     function showTip(event,text) {
@@ -94,7 +95,7 @@
     }
     function closePicker() {
         target=null;
-        adding=overall=false;
+        adding=overall=excludePrevious=false;
         history=[];
         picked=null;
         clearPreview();
@@ -109,7 +110,8 @@
         searchField.focus();
         searchField.select();
     }
-    export async function replace(row) {
+    export async function replace(row,avoid=false) {
+        excludePrevious=avoid && !pins.includes(row);
         adding=false;
         clearPreview();
         target=row;
@@ -121,7 +123,10 @@
     function confirmSwap(row) {
         const previous=target;
         dialog.close();
-        if(previous) swap(previous,row);
+        if(previous) {
+            if(excludePrevious) exclude(previous);
+            swap(previous,row);
+        }
         else choose(row);
     }
     const stateName = v=> v===null?'Unknown':v?'Yes':'No';
@@ -238,6 +243,9 @@
         {:else}
         <p>{adding?'Click to add and pin a publication without replacing any existing rows.':'Best balance first, aiming for 50/50 across each company’s robots, deals and lawsuits. Click to replace and pin.'} Hover or focus to preview totals.</p>
         {/if}
+        {#if target && !pins.includes(target)}
+            <label class="avoid"><input type="checkbox" bind:checked={excludePrevious}/> Exclude {publicationName(target)} from future draws and suggestions this session</label>
+        {/if}
         <div class="picker">
             <div class="choices">
                 {#if overall}
@@ -273,6 +281,9 @@
                         </button>
                     {:else}
                         <p>No matches. Try another name or broaden the publication pool and company conditions.</p>
+                        {#if excludePrevious && !ranked.length}
+                            <button onclick={()=>{exclude(target);remove(target);dialog.close()}}>Exclude without replacement</button>
+                        {/if}
                     {/each}
                 </div>
                 {#if options.length>40}<p>Showing 40 of {options.length} matches. Search to narrow the list.</p>{/if}
@@ -361,6 +372,7 @@
     .action[aria-pressed=true]{background:#d6ecd6;color:#096046}
     dialog{width:min(980px,96vw);box-sizing:border-box;border:0;border-radius:7px;padding:20px;color:#182d40}
     dialog::backdrop{background:#0b233966}
+    .avoid{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:12px}
     .picker{display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,1fr);gap:22px}
     button.apply{background:#254c6f;color:white}
     .preview{min-width:0;font-variant-numeric:tabular-nums}
